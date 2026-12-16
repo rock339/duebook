@@ -1,0 +1,433 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B10000000000000000000201 /* DuebookApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000101 /* DuebookApp.swift */; };
+		B10000000000000000000202 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000102 /* Models.swift */; };
+		B10000000000000000000203 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000103 /* APIClient.swift */; };
+		B10000000000000000000204 /* KeychainTokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000104 /* KeychainTokenStore.swift */; };
+		B10000000000000000000205 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000105 /* AppModel.swift */; };
+		B10000000000000000000206 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000106 /* DesignTokens.swift */; };
+		B10000000000000000000207 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000107 /* RootView.swift */; };
+		B10000000000000000000208 /* TransactionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000108 /* TransactionsView.swift */; };
+		B10000000000000000000209 /* AddTransactionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000109 /* AddTransactionView.swift */; };
+		B10000000000000000000210 /* SubscriptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000110 /* SubscriptionsView.swift */; };
+		B10000000000000000000211 /* ReportsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000111 /* ReportsView.swift */; };
+		B10000000000000000000212 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000112 /* Assets.xcassets */; };
+		B10000000000000000000213 /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000117 /* AccountView.swift */; };
+		B10000000000000000000221 /* APIClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000114 /* APIClientTests.swift */; };
+		B10000000000000000000222 /* AppModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000115 /* AppModelTests.swift */; };
+		B10000000000000000000223 /* KeychainTokenStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000116 /* KeychainTokenStoreTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000000000000000000602 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000010;
+			remoteInfo = Duebook;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		F10000000000000000000101 /* DuebookApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuebookApp.swift; sourceTree = "<group>"; };
+		F10000000000000000000102 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		F10000000000000000000103 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		F10000000000000000000104 /* KeychainTokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainTokenStore.swift; sourceTree = "<group>"; };
+		F10000000000000000000105 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		F10000000000000000000106 /* DesignTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokens.swift; sourceTree = "<group>"; };
+		F10000000000000000000107 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		F10000000000000000000108 /* TransactionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionsView.swift; sourceTree = "<group>"; };
+		F10000000000000000000109 /* AddTransactionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddTransactionView.swift; sourceTree = "<group>"; };
+		F10000000000000000000110 /* SubscriptionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionsView.swift; sourceTree = "<group>"; };
+		F10000000000000000000111 /* ReportsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportsView.swift; sourceTree = "<group>"; };
+		F10000000000000000000112 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F10000000000000000000113 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F10000000000000000000114 /* APIClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClientTests.swift; sourceTree = "<group>"; };
+		F10000000000000000000115 /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
+		F10000000000000000000116 /* KeychainTokenStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainTokenStoreTests.swift; sourceTree = "<group>"; };
+		F10000000000000000000117 /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
+		F10000000000000000000120 /* Duebook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Duebook.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000121 /* DuebookTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DuebookTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D10000000000000000000302 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000312 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A10000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000004 /* Duebook */,
+				A10000000000000000000005 /* DuebookTests */,
+				A10000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000120 /* Duebook.app */,
+				F10000000000000000000121 /* DuebookTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000004 /* Duebook */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000101 /* DuebookApp.swift */,
+				F10000000000000000000102 /* Models.swift */,
+				F10000000000000000000103 /* APIClient.swift */,
+				F10000000000000000000104 /* KeychainTokenStore.swift */,
+				F10000000000000000000105 /* AppModel.swift */,
+				F10000000000000000000106 /* DesignTokens.swift */,
+				F10000000000000000000107 /* RootView.swift */,
+				F10000000000000000000108 /* TransactionsView.swift */,
+				F10000000000000000000109 /* AddTransactionView.swift */,
+				F10000000000000000000110 /* SubscriptionsView.swift */,
+				F10000000000000000000111 /* ReportsView.swift */,
+				F10000000000000000000117 /* AccountView.swift */,
+				F10000000000000000000112 /* Assets.xcassets */,
+				F10000000000000000000113 /* Info.plist */,
+			);
+			path = Duebook;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000005 /* DuebookTests */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000114 /* APIClientTests.swift */,
+				F10000000000000000000115 /* AppModelTests.swift */,
+				F10000000000000000000116 /* KeychainTokenStoreTests.swift */,
+			);
+			path = DuebookTests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A10000000000000000000010 /* Duebook */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000402 /* Build configuration list for PBXNativeTarget "Duebook" */;
+			buildPhases = (
+				D10000000000000000000301 /* Sources */,
+				D10000000000000000000302 /* Frameworks */,
+				D10000000000000000000303 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Duebook;
+			productName = Duebook;
+			productReference = F10000000000000000000120 /* Duebook.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000011 /* DuebookTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000403 /* Build configuration list for PBXNativeTarget "DuebookTests" */;
+			buildPhases = (
+				D10000000000000000000311 /* Sources */,
+				D10000000000000000000312 /* Frameworks */,
+				D10000000000000000000313 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C10000000000000000000601 /* PBXTargetDependency */,
+			);
+			name = DuebookTests;
+			productName = DuebookTests;
+			productReference = F10000000000000000000121 /* DuebookTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A10000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A10000000000000000000010 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					A10000000000000000000011 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = A10000000000000000000010;
+					};
+				};
+			};
+			buildConfigurationList = A10000000000000000000401 /* Build configuration list for PBXProject "Duebook" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = A10000000000000000000002;
+			productRefGroup = A10000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A10000000000000000000010 /* Duebook */,
+				A10000000000000000000011 /* DuebookTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D10000000000000000000303 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000212 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000313 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D10000000000000000000301 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000201 /* DuebookApp.swift in Sources */,
+				B10000000000000000000202 /* Models.swift in Sources */,
+				B10000000000000000000203 /* APIClient.swift in Sources */,
+				B10000000000000000000204 /* KeychainTokenStore.swift in Sources */,
+				B10000000000000000000205 /* AppModel.swift in Sources */,
+				B10000000000000000000206 /* DesignTokens.swift in Sources */,
+				B10000000000000000000207 /* RootView.swift in Sources */,
+				B10000000000000000000208 /* TransactionsView.swift in Sources */,
+				B10000000000000000000209 /* AddTransactionView.swift in Sources */,
+				B10000000000000000000210 /* SubscriptionsView.swift in Sources */,
+				B10000000000000000000211 /* ReportsView.swift in Sources */,
+				B10000000000000000000213 /* AccountView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D10000000000000000000311 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000221 /* APIClientTests.swift in Sources */,
+				B10000000000000000000222 /* AppModelTests.swift in Sources */,
+				B10000000000000000000223 /* KeychainTokenStoreTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C10000000000000000000601 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000010 /* Duebook */;
+			targetProxy = C10000000000000000000602 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A10000000000000000000501 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A10000000000000000000502 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A10000000000000000000511 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Duebook/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.duebook.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A10000000000000000000512 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Duebook/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.duebook.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A10000000000000000000521 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.duebook.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Duebook.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Duebook";
+			};
+			name = Debug;
+		};
+		A10000000000000000000522 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.duebook.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Duebook.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Duebook";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A10000000000000000000401 /* Build configuration list for PBXProject "Duebook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000501 /* Debug */,
+				A10000000000000000000502 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000402 /* Build configuration list for PBXNativeTarget "Duebook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000511 /* Debug */,
+				A10000000000000000000512 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000403 /* Build configuration list for PBXNativeTarget "DuebookTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000521 /* Debug */,
+				A10000000000000000000522 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A10000000000000000000001 /* Project object */;
+}

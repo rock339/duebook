@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>记账与订阅</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <div class="auth-shell" v-if="!user">
+    <section class="auth-card" aria-labelledby="auth-title">
+      <div class="auth-brand">
+        <span class="brand-mark" aria-hidden="true">账</span>
+        <div>
+          <h1 id="auth-title">{{ siteName }}</h1>
+          <p class="brand-sub">记账与订阅 · 自托管</p>
+        </div>
+      </div>
+
+      <p class="small muted" v-if="!authChecked">正在检查服务状态…</p>
+
+      <template v-else>
+        <div class="banner" v-if="authError" role="alert">
+          <span>{{ authError }}</span>
+        </div>
+        <div class="banner banner-success" v-if="authNotice" role="status">
+          <span>{{ authNotice }}</span>
+        </div>
+
+        <form v-if="authMode === 'setup'" class="stack" @submit.prevent="submitSetup">
+          <p class="small muted">首次启动：创建第一个管理员。该账号拥有全部权限。</p>
+          <div class="field">
+            <label for="auth-email">邮箱</label>
+            <input class="input" id="auth-email" type="email" v-model="authForm.email" required autocomplete="username">
+          </div>
+          <div class="field">
+            <label for="auth-password">密码（至少 8 位）</label>
+            <input class="input" id="auth-password" type="password" v-model="authForm.password" required minlength="8" autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label for="auth-name">显示名称</label>
+            <input class="input" id="auth-name" type="text" v-model="authForm.display_name" maxlength="40">
+          </div>
+          <div class="field">
+            <label for="auth-ledger">账本名称</label>
+            <input class="input" id="auth-ledger" type="text" v-model="authForm.ledger_name" maxlength="40">
+          </div>
+          <div class="field">
+            <label for="auth-currency">本位币</label>
+            <select class="select" id="auth-currency" v-model="authForm.base_currency">
+              <option value="CNY">CNY · 人民币</option>
+              <option value="USD">USD · 美元</option>
+              <option value="EUR">EUR · 欧元</option>
+              <option value="JPY">JPY · 日元</option>
+              <option value="HKD">HKD · 港币</option>
+              <option value="GBP">GBP · 英镑</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="auth-timezone">时区</label>
+            <input class="input" id="auth-timezone" type="text" v-model="authForm.timezone">
+          </div>
+          <button class="btn btn-primary" type="submit" :disabled="authBusy">
+            {{ authBusy ? '初始化中…' : '创建管理员并开始' }}
+          </button>
+        </form>
+
+        <form v-else-if="authMode === 'login'" class="stack" @submit.prevent="submitLogin">
+          <div class="field">
+            <label for="auth-email">邮箱</label>
+            <input class="input" id="auth-email" type="email" v-model="authForm.email" required autocomplete="username">
+          </div>
+          <div class="field">
+            <label for="auth-password">密码</label>
+            <input class="input" id="auth-password" type="password" v-model="authForm.password" required autocomplete="current-password">
+          </div>
+          <button class="btn btn-primary" type="submit" :disabled="authBusy">
+            {{ authBusy ? '登录中…' : '登录' }}
+          </button>
+          <div class="auth-links">
+            <button class="link-button" type="button" @click="switchAuth('forgot')">忘记密码</button>
+            <button class="link-button" type="button" v-if="setupState.allow_registration"
+                    @click="switchAuth('register')">注册新账户</button>
+            <button class="link-button" type="button" @click="switchAuth('token')">使用 API 令牌</button>
+          </div>
+        </form>
+
+        <form v-else-if="authMode === 'register'" class="stack" @submit.prevent="submitRegister">
+          <h2 class="auth-subtitle">创建账户</h2>
+          <div class="field">
+            <label for="auth-email">邮箱</label>
+            <input class="input" id="auth-email" type="email" v-model="authForm.email" required>
+          </div>
+          <div class="field">
+            <label for="auth-password">密码（至少 8 位）</label>
+            <input class="input" id="auth-password" type="password" v-model="authForm.password" required minlength="8">
+          </div>
+          <div class="field">
+            <label for="auth-name">显示名称</label>
+            <input class="input" id="auth-name" type="text" v-model="authForm.display_name" maxlength="40">
+          </div>
+          <button class="btn btn-primary" type="submit" :disabled="authBusy">
+            {{ authBusy ? '创建中…' : '创建账户' }}
+          </button>
+          <div class="auth-links">
+            <button class="link-button" type="button" @click="switchAuth('login')">返回登录</button>
+          </div>
+        </form>
+
+        <form v-else-if="authMode === 'forgot'" class="stack" @submit.prevent="submitForgot">
+          <h2 class="auth-subtitle">找回密码</h2>
+          <p class="small muted">提交邮箱后生成一次性重置令牌。未配置邮件服务时，令牌会显示在此处或写入服务端日志。</p>
+          <div class="field">
+            <label for="auth-email">邮箱</label>
+            <input class="input" id="auth-email" type="email" v-model="authForm.email" required>
+          </div>
+          <button class="btn btn-primary" type="submit" :disabled="authBusy">生成重置令牌</button>
+          <div class="auth-links">
+            <button class="link-button" type="button" @click="switchAuth('login')">返回登录</button>
+            <button class="link-button" type="button" @click="switchAuth('reset')">已有令牌</button>
+          </div>
+        </form>
+
+        <form v-else-if="authMode === 'reset'" class="stack" @submit.prevent="submitReset">
+          <h2 class="auth-subtitle">设置新密码</h2>
+          <div class="field">
+            <label for="auth-reset-token">重置令牌</label>
+            <input class="input" id="auth-reset-token" type="text" v-model="authForm.reset_token" required>
+          </div>
+          <div class="field">
+            <label for="auth-new-password">新密码（至少 8 位）</label>
+            <input class="input" id="auth-new-password" type="password" v-model="authForm.new_password" required minlength="8">
+          </div>
+          <button class="btn btn-primary" type="submit" :disabled="authBusy">重置密码</button>
+          <div class="auth-links">
+            <button class="link-button" type="button" @click="switchAuth('login')">返回登录</button>
+          </div>
+        </form>
+
+        <form v-else class="stack" @submit.prevent="saveToken">
+          <h2 class="auth-subtitle">API 令牌登录</h2>
+          <p class="small muted">用于脚本、CI 或兼容旧部署。日常使用请用邮箱与密码登录。</p>
+          <div class="field">
+            <label for="auth-token">API 令牌</label>
+            <input class="input" id="auth-token" type="password" v-model="tokenInput" autocomplete="off">
+          </div>
+          <button class="btn btn-primary" type="submit" :disabled="authBusy">使用令牌</button>
+          <div class="auth-links">
+            <button class="link-button" type="button" @click="switchAuth('login')">返回登录</button>
+          </div>
+        </form>
+      </template>
+    </section>
+  </div>
+
+  <template v-else>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">账</span>
+        <div>
+          <h1>记账与订阅</h1>
+          <p class="brand-sub">{{ ledger.name || '我的账本' }} · {{ ledger.base_currency || 'CNY' }}</p>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="主导航">
+        <button class="tab" v-for="t in visibleTabs" :key="t.id" :data-active="tab === t.id"
+                @click="tab = t.id">
+          {{ t.label }}
+          <span class="tab-count" v-if="t.id === 'reminders' && unreadCount > 0">{{ unreadCount }}</span>
+        </button>
+      </nav>
+      <div class="user-chip">
+        <span class="small">{{ user.display_name || user.email }}</span>
+        <span class="tag" :class="user.role === 'admin' ? 'tag-active' : ''">{{ roleLabel(user.role) }}</span>
+      </div>
+      <button class="btn btn-sm" type="button" @click="logout">退出</button>
+      <button class="icon-button" type="button" @click="toggleTheme"
+              :aria-label="theme === 'light' ? '切换到深色主题' : '切换到浅色主题'">
+        <svg v-if="theme === 'light'" class="icon" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+        </svg>
+        <svg v-else class="icon" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="banner" v-if="error" role="alert">
+      <span>{{ error }}</span>
+      <button class="btn btn-sm" type="button" @click="error = ''">关闭</button>
+    </div>
+    <div class="banner banner-success" v-if="notice" role="status">
+      <span>{{ notice }}</span>
+      <button class="btn btn-sm" type="button" @click="notice = ''">关闭</button>
+    </div>
+
+    <!-- 概览 -->
+    <section v-show="tab === 'overview'" aria-labelledby="overview-title">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title" id="overview-title">本月概览</h2>
+          <p class="page-sub">{{ monthLabel }} · 金额以 {{ ledger.base_currency || 'CNY' }} 计</p>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button" @click="openTransactionForm">记一笔</button>
+          <button class="btn btn-primary" type="button" @click="openSubscriptionForm">添加订阅</button>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric-card-support">
+          <article class="metric-card">
+            <span class="metric-label">本月支出</span>
+            <span class="metric-value">{{ money(monthTotals.expense, baseCurrency) }}</span>
+            <span class="metric-meta">已入账支出合计</span>
+          </article>
+        </div>
+        <div class="metric-card-support">
+          <article class="metric-card">
+            <span class="metric-label">本月收入</span>
+            <span class="metric-value">{{ money(monthTotals.income, baseCurrency) }}</span>
+            <span class="metric-meta">已入账收入合计</span>
+          </article>
+        </div>
+        <div class="metric-card-support">
+          <article class="metric-card">
+            <span class="metric-label">本月结余</span>
+            <span class="metric-value">{{ money(monthTotals.net, baseCurrency) }}</span>
+            <span class="metric-meta">收入减支出</span>
+          </article>
+        </div>
+        <div class="metric-card-support">
+          <article class="metric-card">
+            <span class="metric-label">订阅月均摊</span>
+            <span class="metric-value">{{ money(forecast.monthly_equivalent_minor || 0, baseCurrency) }}</span>
+            <span class="metric-meta">{{ subscriptions.length }} 个订阅 · 按当前价折算</span>
+          </article>
+        </div>
+      </div>
+
+      <div class="banner banner-warning" v-if="pendingFx.length" role="status">
+        <span>有 {{ pendingFx.length }} 笔外币交易待补汇率，报表暂未计入。</span>
+        <button class="btn btn-sm" type="button" @click="tab = 'transactions'">去补录</button>
+      </div>
+
+      <div class="layout-split">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">近 6 个月收支</h3>
+              <p class="card-sub">按记账日归月，不含转账</p>
+            </div>
+            <div class="chart-legend" aria-hidden="true">
+              <span><i class="legend-dot legend-new"></i>支出</span>
+              <span><i class="legend-dot legend-old"></i>收入</span>
+            </div>
+          </div>
+          <div class="chart" role="img" aria-label="近六个月收入与支出柱状图">
+            <div class="chart-col" v-for="b in chart" :key="b.month">
+              <div class="chart-bars">
+                <span class="chart-bar" :style="{ height: b.expensePct + '%' }"></span>
+                <span class="chart-bar chart-bar-old" :style="{ height: b.incomePct + '%' }"></span>
+              </div>
+              <span class="chart-label">{{ b.label }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">支出构成</h3>
+              <p class="card-sub">本月分类占比</p>
+            </div>
+          </div>
+          <div class="composition-bar" v-if="composition.length" aria-hidden="true">
+            <span v-for="(c, i) in composition" :key="c.name"
+                  :class="'seg-' + ((i % 4) + 1)" :style="{ width: c.pct + '%' }"></span>
+          </div>
+          <div class="composition-list" v-if="composition.length">
+            <div class="composition-row" v-for="(c, i) in composition" :key="c.name">
+              <span class="composition-label">
+                <i class="composition-dot" :class="'seg-' + ((i % 4) + 1)"></i>
+                <span class="composition-name">{{ c.name }}</span>
+              </span>
+              <span class="num small">{{ money(c.amount, baseCurrency) }} · {{ c.pctText }}%</span>
+            </div>
+          </div>
+          <div class="empty" v-else>本月还没有支出记录</div>
+        </section>
+      </div>
+
+      <div class="layout-even">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">近期扣费</h3>
+              <p class="card-sub">未来 30 天</p>
+            </div>
+            <button class="btn btn-sm" type="button" @click="tab = 'subscriptions'">全部订阅</button>
+          </div>
+          <div class="list" v-if="upcoming.length">
+            <div class="list-row" v-for="o in upcoming" :key="o.id">
+              <div class="row-main">
+                <span class="row-title">{{ subscriptionName(o.source_id) }}</span>
+                <span class="small muted">{{ o.due_date }} · {{ o.currency_code }}</span>
+              </div>
+              <div class="actions">
+                <span class="num">{{ money(o.amount_minor, o.currency_code) }}</span>
+                <button class="btn btn-sm" type="button" @click="postOccurrence(o)">确认</button>
+              </div>
+            </div>
+          </div>
+          <div class="empty" v-else>未来 30 天没有计划扣费</div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">预算执行</h3>
+              <p class="card-sub">{{ monthLabel }}</p>
+            </div>
+          </div>
+          <div v-if="budgetUsage.length" class="stack">
+            <div class="bar-row" v-for="u in budgetUsage" :key="u.budget_id">
+              <div class="bar-head">
+                <span>{{ budgetLabel(u) }}</span>
+                <span class="num">{{ money(u.spent_minor, baseCurrency) }} / {{ money(u.limit_minor, baseCurrency) }}</span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill" :data-over="u.spent_minor > u.limit_minor"
+                     :style="{ width: Math.min(100, Math.round((u.spent_minor / u.limit_minor) * 100)) + '%' }"></div>
+              </div>
+            </div>
+          </div>
+          <div class="empty" v-else>尚未设置预算</div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 流水 -->
+    <section v-show="tab === 'transactions'" aria-labelledby="tx-title">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title" id="tx-title">流水</h2>
+          <p class="page-sub">最近 50 笔，作废不删除记录</p>
+        </div>
+        <div class="actions">
+          <label class="field">
+            <span class="sr-only">筛选月份</span>
+            <input class="input" type="month" v-model="txMonth" @change="loadTransactions">
+          </label>
+          <button class="btn" type="button" @click="openImport">导入账单</button>
+          <button class="btn btn-primary" type="button" @click="openTransactionForm">记一笔</button>
+        </div>
+      </div>
+
+      <form class="form-panel" v-if="transactionForm" @submit.prevent="saveTransaction">
+        <div class="form-grid">
+          <div class="field">
+            <label for="tx-kind">类型</label>
+            <select class="select" id="tx-kind" v-model="transactionForm.kind">
+              <option value="expense">支出</option>
+              <option value="income">收入</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="tx-amount">金额（{{ accountCurrency(transactionForm.account_id) }}）</label>
+            <input class="input" id="tx-amount" type="number" step="0.01" min="0.01"
+                   v-model.number="transactionForm.amount" required>
+          </div>
+          <div class="field">
+            <label for="tx-account">账户</label>
+            <select class="select" id="tx-account" v-model="transactionForm.account_id" required>
+              <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="tx-category">分类</label>
+            <select class="select" id="tx-category" v-model="transactionForm.category_id">
+              <option value="">未分类</option>
+              <option v-for="c in categoriesFor(transactionForm.kind)" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="tx-date">日期</label>
+            <input class="input" id="tx-date" type="date" v-model="transactionForm.occurred_on" required>
+          </div>
+          <div class="field">
+            <label for="tx-payee">商家 / 备注</label>
+            <input class="input" id="tx-payee" type="text" v-model="transactionForm.payee" maxlength="60">
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" type="submit" :disabled="saving">保存</button>
+          <button class="btn" type="button" @click="transactionForm = null">取消</button>
+        </div>
+      </form>
+
+
+      <form class="form-panel" v-if="importPanel" @submit.prevent="previewImport(false)">
+        <div class="form-grid">
+          <div class="field">
+            <label for="import-file">账单文件（CSV）</label>
+            <input class="input file-input" id="import-file" type="file"
+                   accept=".csv,text/csv" @change="onImportFile">
+          </div>
+          <div class="field">
+            <label for="import-format">账单格式</label>
+            <select class="select" id="import-format" v-model="importFormat">
+              <option value="auto">自动识别</option>
+              <option value="alipay">支付宝</option>
+              <option value="wechat">微信支付</option>
+              <option value="generic">通用 CSV</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="import-account">入账账户</label>
+            <select class="select" id="import-account" v-model="importAccountId" required>
+              <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" type="submit" :disabled="importBusy || !importFile">
+            {{ importBusy ? '处理中…' : '预览' }}
+          </button>
+          <button class="btn" type="button" :disabled="importBusy || !importBatch || importBatch.status === 'committed'"
+                  @click="commitImport">确认导入</button>
+          <button class="btn" type="button" @click="importPanel = false">关闭</button>
+          <span class="small muted" v-if="importFileName">{{ importFileName }}</span>
+        </div>
+        <p class="footnote" v-if="importBatch">
+          {{ importBatch.filename }} · {{ importBatch.format }} · 共 {{ importBatch.row_total }} 行，
+          可导入 {{ importBatch.row_ok }}，重复 {{ importBatch.row_duplicate }}，无效 {{ importBatch.row_invalid }}
+        </p>
+        <div class="form-grid" v-if="importHeaders.length">
+          <div class="field" v-for="f in mappingFields" :key="f.key">
+            <label :for="'map-' + f.key">{{ f.label }}</label>
+            <select class="select" :id="'map-' + f.key" v-model="importMapping[f.key]">
+              <option v-for="h in importHeaders" :key="h" :value="h">{{ h }}</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button class="btn" type="button" @click="previewImport(true)">按映射重新预览</button>
+          </div>
+        </div>
+      </form>
+
+      <section class="card" v-if="importRows.length">
+        <div class="table-wrap">
+          <table>
+            <caption class="sr-only">导入预览</caption>
+            <thead>
+            <tr><th>行</th><th>日期</th><th>类型</th><th class="num">金额</th><th>商家</th><th>分类</th><th>状态</th></tr>
+            </thead>
+            <tbody>
+            <tr v-for="row in importRows" :key="row.id">
+              <td class="num">{{ row.row_no }}</td>
+              <td class="num">{{ row.occurred_on || '—' }}</td>
+              <td>{{ row.kind === 'income' ? '收入' : '支出' }}</td>
+              <td class="num">{{ money(row.amount_minor, row.currency_code) }}</td>
+              <td>{{ row.payee || '—' }}</td>
+              <td>
+                <select class="select select-compact" v-model="row.category_id"
+                        :disabled="row.status === 'invalid'"
+                        @change="updateImportRowCategory(row)">
+                  <option value="">未分类</option>
+                  <option v-for="c in categoriesFor(row.kind)" :key="c.id" :value="c.id">{{ c.name }}</option>
+                </select>
+              </td>
+              <td><span class="tag" :class="importStatusClass(row.status)">{{ importStatusLabel(row.status) }}</span>
+                <span class="small muted" v-if="row.error"> · {{ row.error }}</span></td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="table-wrap">
+          <table>
+            <caption class="sr-only">流水列表</caption>
+            <thead>
+            <tr>
+              <th>日期</th>
+              <th>分类</th>
+              <th>商家 / 备注</th>
+              <th>账户</th>
+              <th class="num">金额</th>
+              <th>操作</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr v-for="t in transactions" :key="t.id">
+              <td class="num">{{ t.occurred_on }}</td>
+              <td>{{ txCategory(t) }}</td>
+              <td>{{ txTitle(t) }}</td>
+              <td>{{ accountName(t.account_id) }}</td>
+              <td class="num" :class="{ 'amount-income': txPositive(t) }">
+                {{ txPositive(t) ? '+' : '-' }}{{ money(t.amount_minor, t.currency_code) }}
+              </td>
+              <td>
+                <div class="actions">
+                  <span class="tag tag-warning" v-if="t.fx_pending">待补汇率</span>
+                  <button class="btn btn-sm" type="button" v-if="t.fx_pending"
+                          @click="setTransactionFxRate(t)">补汇率</button>
+                  <button class="btn btn-sm btn-danger" type="button"
+                          v-if="t.status === 'posted'" @click="voidTransaction(t)">作废</button>
+                  <span class="tag tag-ended" v-if="t.status !== 'posted'">{{ t.status === 'void' ? '已作废' : t.status }}</span>
+                </div>
+              </td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="empty" v-if="!transactions.length">本月还没有流水</div>
+      </section>
+    </section>
+
+    <!-- 订阅 -->
+    <section v-show="tab === 'subscriptions'" aria-labelledby="sub-title">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title" id="sub-title">订阅</h2>
+          <p class="page-sub">扣费日历与价格历史，取消不删除历史</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" @click="openSubscriptionForm">添加订阅</button>
+        </div>
+      </div>
+
+      <form class="form-panel" v-if="subscriptionForm" @submit.prevent="saveSubscription">
+        <div class="form-grid">
+          <div class="field">
+            <label for="sub-name">名称</label>
+            <input class="input" id="sub-name" type="text" v-model="subscriptionForm.name" required maxlength="40">
+          </div>
+          <div class="field">
+            <label for="sub-amount">金额（{{ accountCurrency(subscriptionForm.account_id) }}）</label>
+            <input class="input" id="sub-amount" type="number" step="0.01" min="0.01"
+                   v-model.number="subscriptionForm.amount" required>
+          </div>
+          <div class="field">
+            <label for="sub-account">支付账户</label>
+            <select class="select" id="sub-account" v-model="subscriptionForm.account_id" required>
+              <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sub-category">分类</label>
+            <select class="select" id="sub-category" v-model="subscriptionForm.category_id" required>
+              <option v-for="c in categoriesFor('expense')" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sub-cycle">周期</label>
+            <select class="select" id="sub-cycle" v-model="subscriptionForm.cycle_unit">
+              <option value="month">月</option>
+              <option value="year">年</option>
+              <option value="week">周</option>
+              <option value="day">天</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sub-interval">间隔</label>
+            <input class="input" id="sub-interval" type="number" min="1" step="1" v-model.number="subscriptionForm.cycle_interval">
+          </div>
+          <div class="field">
+            <label for="sub-anchor">首次扣费日</label>
+            <input class="input" id="sub-anchor" type="date" v-model="subscriptionForm.anchor_date" required>
+          </div>
+          <div class="field">
+            <label for="sub-trial">试用结束日（可选）</label>
+            <input class="input" id="sub-trial" type="date" v-model="subscriptionForm.trial_end_date">
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" type="submit" :disabled="saving">保存</button>
+          <button class="btn" type="button" @click="subscriptionForm = null">取消</button>
+        </div>
+        <p class="footnote">P0 约束：订阅币种跟随支付账户；跨币种订阅在 P1 支持。</p>
+      </form>
+
+      <section class="card">
+        <div class="table-wrap">
+          <table>
+            <caption class="sr-only">订阅列表</caption>
+            <thead>
+            <tr>
+              <th>名称</th>
+              <th class="num">金额</th>
+              <th>周期</th>
+              <th>下次扣费</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr v-for="s in subscriptions" :key="s.id">
+              <td>
+                <div>{{ s.name }}</div>
+                <div class="small muted">{{ s.vendor || categoryName(s.category_id) }}</div>
+              </td>
+              <td class="num">{{ money(s.amount_minor, s.currency_code) }}</td>
+              <td>{{ cycleLabel(s) }}</td>
+              <td class="num">{{ s.next_due_date || '—' }}</td>
+              <td><span class="tag" :class="statusClass(s.status)">{{ statusLabel(s.status) }}</span></td>
+              <td>
+                <div class="actions">
+                  <button class="btn btn-sm" type="button" v-if="s.next_due_date"
+                          @click="skipNext(s)">跳过一期</button>
+                  <button class="btn btn-sm btn-danger" type="button"
+                          v-if="s.status !== 'ended' && s.status !== 'canceled'"
+                          @click="cancelSubscription(s)">取消</button>
+                </div>
+              </td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="empty" v-if="!subscriptions.length">还没有订阅，先添加一个</div>
+      </section>
+
+      <section class="card" v-if="forecast.months && forecast.months.length">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">未来 12 个月预测</h3>
+            <p class="card-sub">仅含订阅与已知价格，按当前价估算</p>
+          </div>
+          <span class="num">{{ money(forecast.total_committed_minor || 0, baseCurrency) }}</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption class="sr-only">订阅预测</caption>
+            <thead>
+            <tr><th>月份</th><th class="num">已确认扣费</th><th class="num">其中试用转付费</th></tr>
+            </thead>
+            <tbody>
+            <tr v-for="m in forecast.months" :key="m.month">
+              <td class="num">{{ m.month }}</td>
+              <td class="num">{{ money(m.committed_minor, baseCurrency) }}</td>
+              <td class="num">{{ money(m.trial_conversion_minor, baseCurrency) }}</td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- 提醒 -->
+    <section v-show="tab === 'reminders'" aria-labelledby="reminder-title">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title" id="reminder-title">提醒</h2>
+          <p class="page-sub">扣费与试用到期提醒，由后台调度器生成</p>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button" @click="loadNotifications">刷新</button>
+          <button class="btn" type="button" :disabled="unreadCount === 0" @click="markAllRead">全部已读</button>
+        </div>
+      </div>
+      <section class="card">
+        <div class="list" v-if="notifications.length">
+          <div class="list-row" v-for="n in notifications" :key="n.id">
+            <div class="row-main">
+              <span class="row-title">
+                {{ n.title }}
+                <span class="tag tag-trial" v-if="!n.read_at">未读</span>
+              </span>
+              <span class="small muted">{{ n.body }}</span>
+              <span class="small muted">{{ formatTime(n.scheduled_at) }}</span>
+            </div>
+            <button class="btn btn-sm" type="button" v-if="!n.read_at" @click="markRead(n)">标记已读</button>
+          </div>
+        </div>
+        <div class="empty" v-else>暂无提醒。订阅扣费与试用到期会在这里出现。</div>
+      </section>
+    </section>
+
+    <!-- 报表 -->
+    <section v-show="tab === 'reports'" aria-labelledby="reports-title">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title" id="reports-title">报表</h2>
+          <p class="page-sub">月度趋势、分类同比、订阅年化与现金流预测</p>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button" @click="loadReports">刷新</button>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">近 12 个月趋势</h3>
+            <p class="card-sub">按记账日归月，不含转账与待补汇率交易</p>
+          </div>
+          <div class="chart-legend" aria-hidden="true">
+            <span><i class="legend-dot legend-new"></i>支出</span>
+            <span><i class="legend-dot legend-old"></i>收入</span>
+          </div>
+        </div>
+        <div class="chart" role="img" aria-label="近十二个月收支趋势">
+          <div class="chart-col" v-for="b in trendBars()" :key="b.month">
+            <div class="chart-bars">
+              <span class="chart-bar" :style="{ height: b.expensePct + '%' }"></span>
+              <span class="chart-bar chart-bar-old" :style="{ height: b.incomePct + '%' }"></span>
+            </div>
+            <span class="chart-label">{{ b.label }}</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="layout-even">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">分类同比</h3>
+              <p class="card-sub">本月与去年同月对比</p>
+            </div>
+          </div>
+          <div class="table-wrap" v-if="categoryCompare.length">
+            <table class="table-compact">
+              <caption class="sr-only">分类同比</caption>
+              <thead><tr><th>分类</th><th class="num">本月</th><th class="num">去年同月</th><th class="num">变化</th></tr></thead>
+              <tbody>
+              <tr v-for="c in categoryCompare" :key="c.category_id">
+                <td>{{ c.name }}</td>
+                <td class="num">{{ money(c.current_minor, baseCurrency) }}</td>
+                <td class="num">{{ money(c.previous_minor, baseCurrency) }}</td>
+                <td class="num">{{ reportChange(c.change_ratio) }}</td>
+              </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty" v-else>本月暂无支出</div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">订阅年化成本</h3>
+              <p class="card-sub">合计 {{ money(costs.total_annual_base_minor || 0, baseCurrency) }}</p>
+            </div>
+          </div>
+          <div class="table-wrap" v-if="costs.items && costs.items.length">
+            <table class="table-compact">
+              <caption class="sr-only">订阅年化成本</caption>
+              <thead><tr><th>订阅</th><th class="num">年化</th><th class="num">折合 {{ baseCurrency }}</th></tr></thead>
+              <tbody>
+              <tr v-for="item in costs.items" :key="item.id">
+                <td>{{ item.name }}</td>
+                <td class="num">{{ money(item.annual_minor, item.currency_code) }}</td>
+                <td class="num">{{ money(item.annual_base_minor, baseCurrency) }}</td>
+              </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty" v-else>暂无自动续费订阅</div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">现金流：实际与预测</h3>
+            <p class="card-sub">前 6 个月为实际，后续为预测：订阅 + 近 3 个月其他收支均值</p>
+          </div>
+        </div>
+        <div class="table-wrap" v-if="cashflow.points && cashflow.points.length">
+          <table class="table-compact">
+            <caption class="sr-only">现金流预测</caption>
+            <thead><tr><th>月份</th><th>阶段</th><th class="num">收入</th><th class="num">支出</th><th class="num">其中订阅</th></tr></thead>
+            <tbody>
+            <tr v-for="p in cashflow.points" :key="p.month">
+              <td class="num">{{ p.month }}</td>
+              <td><span class="tag" :class="p.phase === 'actual' ? 'tag-active' : 'tag-trial'">
+                {{ p.phase === 'actual' ? '实际' : '预测' }}</span></td>
+              <td class="num">{{ money(p.income_minor, baseCurrency) }}</td>
+              <td class="num">{{ money(p.expense_minor, baseCurrency) }}</td>
+              <td class="num">{{ money(p.subscription_minor, baseCurrency) }}</td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="empty" v-else>暂无现金流数据</div>
+      </section>
+    </section>
+
+    <!-- 账户 -->
+    <section v-show="tab === 'accounts'" aria-labelledby="account-title">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title" id="account-title">账户</h2>
+          <p class="page-sub">余额由期初与已入账流水计算</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" type="button" @click="openAccountForm">添加账户</button>
+        </div>
+      </div>
+
+      <form class="form-panel" v-if="accountForm" @submit.prevent="saveAccount">
+        <div class="form-grid">
+          <div class="field">
+            <label for="acc-name">账户名</label>
+            <input class="input" id="acc-name" type="text" v-model="accountForm.name" required maxlength="30">
+          </div>
+          <div class="field">
+            <label for="acc-type">类型</label>
+            <select class="select" id="acc-type" v-model="accountForm.type">
+              <option value="cash">现金</option>
+              <option value="bank">储蓄卡</option>
+              <option value="credit_card">信用卡</option>
+              <option value="e_wallet">电子钱包</option>
+              <option value="prepaid">预付卡</option>
+              <option value="other">其他</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="acc-currency">币种</label>
+            <select class="select" id="acc-currency" v-model="accountForm.currency_code">
+              <option v-for="c in currencies" :key="c.code" :value="c.code">{{ c.code }} · {{ c.name }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="acc-opening">期初余额</label>
+            <input class="input" id="acc-opening" type="number" step="0.01" v-model.number="accountForm.opening">
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" type="submit" :disabled="saving">保存</button>
+          <button class="btn" type="button" @click="accountForm = null">取消</button>
+        </div>
+      </form>
+
+      <div class="metrics">
+        <div class="metric-card-support" v-for="a in accounts" :key="a.id">
+          <article class="metric-card">
+            <span class="metric-label">{{ typeLabel(a.type) }} · {{ a.currency_code }}</span>
+            <span class="metric-value">{{ money(a.balance_minor, a.currency_code) }}</span>
+            <span class="metric-meta">{{ a.name }}</span>
+          </article>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">汇率</h3>
+            <p class="card-sub">Frankfurter / ECB 参考汇率；拉取失败时保留旧值</p>
+          </div>
+          <button class="btn" type="button" @click="refreshFX" :disabled="fxBusy" v-if="isAdmin">
+            {{ fxBusy ? '刷新中…' : '刷新汇率' }}
+          </button>
+        </div>
+        <div class="table-wrap" v-if="fxRates.length">
+          <table>
+            <caption class="sr-only">最新汇率</caption>
+            <thead><tr><th>币种</th><th class="num">1 外币 = {{ baseCurrency }}</th><th>日期</th><th>来源</th></tr></thead>
+            <tbody>
+            <tr v-for="r in fxRates" :key="r.quote_currency">
+              <td>{{ r.quote_currency }}</td>
+              <td class="num">{{ r.rate }}</td>
+              <td class="num">{{ r.rate_date }}</td>
+              <td>{{ r.source === 'manual' ? '手动' : '自动' }}</td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="empty" v-else>尚无汇率缓存</div>
+      </section>
+
+      <section class="card" v-if="isAdmin">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">备份与恢复</h3>
+            <p class="card-sub">导出全部账本数据；可选口令加密（PBKDF2 + AES-256-GCM）</p>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="backup-pass">备份口令（可选，至少 8 位）</label>
+            <input class="input" id="backup-pass" type="password" v-model="backupPassphrase" autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label for="backup-file">备份文件</label>
+            <input class="input file-input" id="backup-file" type="file"
+                   accept="application/json,.json" @change="onBackupFile">
+          </div>
+          <div class="field">
+            <label>恢复确认</label>
+            <label class="checkbox">
+              <input type="checkbox" v-model="backupConfirm">
+              我确认覆盖当前账本数据
+            </label>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" type="button" @click="exportBackup" :disabled="backupBusy">导出备份</button>
+          <button class="btn btn-danger" type="button" @click="restoreBackup"
+                  :disabled="backupBusy || !backupDoc || !backupConfirm">恢复备份</button>
+          <span class="small muted" v-if="backupFileName">{{ backupFileName }}</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">连接设置</h3>
+            <p class="card-sub">当前使用登录会话；脚本可继续使用 API 令牌</p>
+          </div>
+        </div>
+        <p class="small muted">
+          会话令牌只保存在浏览器。“我的”页面可查看与吊销会话；如需为脚本创建长期令牌，
+          使用 <code>POST /api/v1/api-tokens</code>（需管理员身份）。
+        </p>
+      </section>
+    </section>
+
+    <!-- 我的账户 -->
+    <section v-show="tab === 'profile'" aria-labelledby="profile-title">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title" id="profile-title">我的账户</h2>
+          <p class="page-sub">密码、会话与账户安全</p>
+        </div>
+      </div>
+
+      <div class="layout-even">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">账户信息</h3>
+              <p class="card-sub">由管理员维护角色与状态</p>
+            </div>
+          </div>
+          <div class="stack">
+            <div class="bar-head"><span>邮箱</span><span class="num small">{{ user.email }}</span></div>
+            <div class="bar-head"><span>显示名称</span><span class="num small">{{ user.display_name || '—' }}</span></div>
+            <div class="bar-head"><span>角色</span><span class="num small">{{ roleLabel(user.role) }}</span></div>
+            <div class="bar-head"><span>状态</span><span class="num small">{{ accountStatusLabel(user.status) }}</span></div>
+            <div class="bar-head"><span>账本 ID</span><span class="num small">{{ user.ledger_id || '—' }}</span></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title">修改密码</h3>
+              <p class="card-sub">修改后所有会话失效，需要重新登录</p>
+            </div>
+          </div>
+          <form class="stack" @submit.prevent="changePassword">
+            <div class="field">
+              <label for="pw-current">当前密码</label>
+              <input class="input" id="pw-current" type="password" v-model="passwordForm.current_password"
+                     required autocomplete="current-password">
+            </div>
+            <div class="field">
+              <label for="pw-new">新密码（至少 8 位）</label>
+              <input class="input" id="pw-new" type="password" v-model="passwordForm.new_password"
+                     required minlength="8" autocomplete="new-password">
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" type="submit">修改密码</button>
+              <button class="btn" type="button" @click="logout">退出登录</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">登录会话</h3>
+            <p class="card-sub">只展示未吊销会话；可逐个吊销</p>
+          </div>
+          <button class="btn btn-sm" type="button" @click="loadSessions">刷新</button>
+        </div>
+        <div class="table-wrap" v-if="sessions.length">
+          <table>
+            <caption class="sr-only">登录会话</caption>
+            <thead>
+            <tr><th>设备</th><th>IP</th><th>创建时间</th><th>最近活跃</th><th>过期时间</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+            <tr v-for="s in sessions" :key="s.id">
+              <td>
+                {{ sessionAgent(s) }}
+                <span class="tag tag-active" v-if="s.current">当前</span>
+              </td>
+              <td class="num small">{{ s.ip || '—' }}</td>
+              <td class="num small">{{ formatTime(s.created_at) }}</td>
+              <td class="num small">{{ formatTime(s.last_seen_at) }}</td>
+              <td class="num small">{{ formatTime(s.expires_at) }}</td>
+              <td>
+                <button class="btn btn-sm btn-danger" type="button" @click="revokeSession(s)">吊销</button>
+              </td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="empty" v-else>暂无其他会话</div>
+      </section>
+    </section>
+
+    <!-- 管理后台 -->
+    <section v-show="tab === 'admin'" v-if="isAdmin" aria-labelledby="admin-title">
+      <div class="page-head">
+        <div>
+          <h2 class="page-title" id="admin-title">管理后台</h2>
+          <p class="page-sub">用户、系统设置与审计日志</p>
+        </div>
+      </div>
+
+      <div class="banner banner-warning" v-if="adminNotice" role="status">
+        <span>{{ adminNotice }}</span>
+        <button class="btn btn-sm" type="button" @click="adminNotice = ''">关闭</button>
+      </div>
+
+      <div class="segmented" role="tablist" aria-label="管理分区">
+        <button class="tab" type="button" :data-active="adminTab === 'users'"
+                @click="adminTab = 'users'; loadAdminUsers(1)">用户</button>
+        <button class="tab" type="button" :data-active="adminTab === 'settings'"
+                @click="adminTab = 'settings'; loadAdminSettings()">系统设置</button>
+        <button class="tab" type="button" :data-active="adminTab === 'audit'"
+                @click="adminTab = 'audit'; loadAdminAudit(1)">审计</button>
+      </div>
+
+      <section class="card" v-show="adminTab === 'users'">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">用户管理</h3>
+            <p class="card-sub">共 {{ adminUsersMeta.total }} 个账户</p>
+          </div>
+          <div class="actions">
+            <input class="input input-compact" type="search" v-model="adminUserQuery"
+                   placeholder="搜索邮箱或名称" @keyup.enter="loadAdminUsers(1)">
+            <button class="btn btn-sm" type="button" @click="loadAdminUsers(1)">搜索</button>
+          </div>
+        </div>
+
+        <form class="form-grid" @submit.prevent="createAdminUser">
+          <div class="field">
+            <label for="admin-new-email">新用户邮箱</label>
+            <input class="input" id="admin-new-email" type="email" v-model="adminCreate.email" required>
+          </div>
+          <div class="field">
+            <label for="admin-new-name">显示名称</label>
+            <input class="input" id="admin-new-name" type="text" v-model="adminCreate.display_name">
+          </div>
+          <div class="field">
+            <label for="admin-new-password">初始密码（至少 8 位）</label>
+            <input class="input" id="admin-new-password" type="password" v-model="adminCreate.password" required minlength="8">
+          </div>
+          <div class="field">
+            <label for="admin-new-role">角色</label>
+            <select class="select" id="admin-new-role" v-model="adminCreate.role">
+              <option value="user">普通用户</option>
+              <option value="admin">管理员</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit">创建用户</button>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <caption class="sr-only">用户列表</caption>
+            <thead>
+            <tr><th>邮箱</th><th>名称</th><th>角色</th><th>状态</th><th>创建时间</th><th>版本</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+            <tr v-for="u in adminUsers" :key="u.id">
+              <td class="small">{{ u.email }}</td>
+              <td class="small">{{ u.display_name || '—' }}</td>
+              <td>
+                <select class="select select-compact" :value="u.role"
+                        @change="updateAdminUser(u, 'role', $event.target.value)">
+                  <option value="user">普通用户</option>
+                  <option value="admin">管理员</option>
+                </select>
+              </td>
+              <td>
+                <select class="select select-compact" :value="u.status"
+                        @change="updateAdminUser(u, 'status', $event.target.value)">
+                  <option value="active">正常</option>
+                  <option value="disabled">已停用</option>
+                </select>
+              </td>
+              <td class="num small">{{ formatTime(u.created_at) }}</td>
+              <td class="num small">{{ u.version }}</td>
+              <td>
+                <div class="actions">
+                  <button class="btn btn-sm" type="button" @click="resetAdminPassword(u)">重置密码</button>
+                  <button class="btn btn-sm btn-danger" type="button" @click="deleteAdminUser(u)">删除</button>
+                </div>
+              </td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="actions">
+          <button class="btn btn-sm" type="button" :disabled="adminUsersMeta.page <= 1"
+                  @click="loadAdminUsers(adminUsersMeta.page - 1)">上一页</button>
+          <span class="small muted">第 {{ adminUsersMeta.page }} 页</span>
+          <button class="btn btn-sm" type="button" :disabled="!adminUsersMeta.has_more"
+                  @click="loadAdminUsers(adminUsersMeta.page + 1)">下一页</button>
+        </div>
+      </section>
+
+      <section class="card" v-show="adminTab === 'settings'">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">系统设置</h3>
+            <p class="card-sub">注册开关、会话有效期与站点名称</p>
+          </div>
+        </div>
+        <form class="form-grid" @submit.prevent="saveAdminSettings">
+          <div class="field">
+            <label for="admin-site-name">站点名称</label>
+            <input class="input" id="admin-site-name" type="text" v-model="adminSettings.site_name" maxlength="40">
+          </div>
+          <div class="field">
+            <label for="admin-ttl">会话有效期（天）</label>
+            <input class="input" id="admin-ttl" type="number" min="1" max="365"
+                   v-model.number="adminSettings.session_ttl_days">
+          </div>
+          <div class="field">
+            <label for="admin-max-failures">登录失败上限</label>
+            <input class="input" id="admin-max-failures" type="number" min="1" max="100"
+                   v-model.number="adminSettings.login_max_failures">
+          </div>
+          <div class="field">
+            <label for="admin-lockout">锁定时长（分钟）</label>
+            <input class="input" id="admin-lockout" type="number" min="1" max="1440"
+                   v-model.number="adminSettings.login_lockout_minutes">
+          </div>
+          <div class="field">
+            <label>开放注册</label>
+            <label class="checkbox">
+              <input type="checkbox" v-model="adminSettings.allow_registration">
+              允许访客自行注册账户
+            </label>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" type="submit">保存设置</button>
+          </div>
+        </form>
+        <p class="footnote">
+          关闭注册后，仍可由管理员在“用户”页创建账户。会话有效期只影响新登录会话。
+        </p>
+      </section>
+
+      <section class="card" v-show="adminTab === 'audit'">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">审计日志</h3>
+            <p class="card-sub">登录、注册、密码与会话、管理员操作</p>
+          </div>
+          <div class="actions">
+            <input class="input input-compact" type="search" v-model="adminAuditAction"
+                   placeholder="动作，如 auth.login" @keyup.enter="loadAdminAudit(1)">
+            <button class="btn btn-sm" type="button" @click="loadAdminAudit(1)">筛选</button>
+          </div>
+        </div>
+        <div class="table-wrap" v-if="adminAudit.length">
+          <table>
+            <caption class="sr-only">审计日志</caption>
+            <thead>
+            <tr><th>时间</th><th>操作者</th><th>动作</th><th>对象</th><th>详情</th><th>IP</th></tr>
+            </thead>
+            <tbody>
+            <tr v-for="entry in adminAudit" :key="entry.id">
+              <td class="num small">{{ formatTime(entry.created_at) }}</td>
+              <td class="small">{{ entry.actor_user_id }}</td>
+              <td class="small">{{ auditActionLabel(entry.action) }}</td>
+              <td class="small">{{ entry.entity_type }} {{ entry.entity_id }}</td>
+              <td class="small">{{ entry.detail }}</td>
+              <td class="num small">{{ entry.ip || '—' }}</td>
+            </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="empty" v-else>暂无审计记录</div>
+        <div class="actions">
+          <button class="btn btn-sm" type="button" :disabled="adminAuditMeta.page <= 1"
+                  @click="loadAdminAudit(adminAuditMeta.page - 1)">上一页</button>
+          <span class="small muted">第 {{ adminAuditMeta.page }} 页</span>
+          <button class="btn btn-sm" type="button" :disabled="!adminAuditMeta.has_more"
+                  @click="loadAdminAudit(adminAuditMeta.page + 1)">下一页</button>
+        </div>
+      </section>
+    </section>
+  </main>
+  </template>
+</div>
+
+
+<script src="/vendor/vue.global.prod.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

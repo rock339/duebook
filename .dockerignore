@@ -1,0 +1,9 @@
+bin/
+data/
+.git/
+.screenshots/
+*.db
+*.db-shm
+*.db-wal
+node_modules/
+.env

@@ -1,0 +1,14 @@
+{
+  "name": "duebook-web-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:web": "vitest run",
+    "test:web:watch": "vitest"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.0",
+    "jsdom": "^25.0.1",
+    "vitest": "^2.1.8"
+  }
+}

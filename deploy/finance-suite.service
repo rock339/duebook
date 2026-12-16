@@ -1,0 +1,26 @@
+[Unit]
+Description=Finance Suite ledger API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=finance-suite
+Group=finance-suite
+EnvironmentFile=-/etc/finance-suite/env
+Environment=ADDR=127.0.0.1:8080
+Environment=DB_PATH=/var/lib/finance-suite/ledger.db
+Environment=WEB_DIR=/usr/share/finance-suite/web
+StateDirectory=finance-suite
+ExecStart=/usr/local/bin/finance-suite
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/finance-suite
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

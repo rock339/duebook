@@ -1,0 +1,36 @@
+services:
+  ledger:
+    build: .
+    image: finance-suite:local
+    restart: unless-stopped
+    environment:
+      ADDR: ":8080"
+      DB_PATH: /data/ledger.db
+      WEB_DIR: /app/web
+      TZ: Asia/Shanghai
+      # Optional: keep empty to use the browser first-run setup.
+      API_TOKEN: "${API_TOKEN:-}"
+      EXPOSE_RESET_TOKEN: "${EXPOSE_RESET_TOKEN:-0}"
+      FX_BASE_URL: "${FX_BASE_URL:-https://api.frankfurter.dev/v1}"
+      FX_REFRESH_INTERVAL: "${FX_REFRESH_INTERVAL:-6h}"
+      REMINDER_INTERVAL: "${REMINDER_INTERVAL:-30s}"
+      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-120}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+      REMINDER_EMAIL_TO: "${REMINDER_EMAIL_TO:-}"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ledger-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  ledger-data:

@@ -1,0 +1,10 @@
+bin/
+data/
+*.db
+*.db-shm
+*.db-wal
+node_modules/
+.env
+.env.local
+*.log
+backups/
