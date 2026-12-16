@@ -81,13 +81,20 @@ func HashToken(token string) string {
 // TemporaryPassword returns a random password for administrator resets.
 func TemporaryPassword() (string, error) {
 	const alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	raw := make([]byte, 12)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("temporary password: %w", err)
-	}
-	out := make([]byte, len(raw))
-	for i, b := range raw {
-		out[i] = alphabet[int(b)%len(alphabet)]
+	// Rejection sampling avoids modulo bias: only accept bytes below the
+	// largest multiple of len(alphabet) that fits in a byte.
+	cutoff := 256 - (256 % len(alphabet))
+	out := make([]byte, 12)
+	for i := 0; i < len(out); {
+		var buf [1]byte
+		if _, err := rand.Read(buf[:]); err != nil {
+			return "", fmt.Errorf("temporary password: %w", err)
+		}
+		if int(buf[0]) >= cutoff {
+			continue
+		}
+		out[i] = alphabet[int(buf[0])%len(alphabet)]
+		i++
 	}
 	return string(out), nil
 }

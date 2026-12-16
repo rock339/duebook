@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 // PostInput lets the user confirm an occurrence with optional overrides.
@@ -328,8 +328,7 @@ type CalendarDay struct {
 
 // CalendarMonth groups occurrences by day for a YYYY-MM month.
 func (s *Store) CalendarMonth(ctx context.Context, ledgerID, month string) ([]CalendarDay, error) {
-	from := month + "-01"
-	to := month + "-31"
+	from, to := monthBounds(month)
 	items, err := s.ListOccurrences(ctx, ledgerID, OccurrenceFilter{From: from, To: to})
 	if err != nil {
 		return nil, err
@@ -337,6 +336,11 @@ func (s *Store) CalendarMonth(ctx context.Context, ledgerID, month string) ([]Ca
 	byDate := make(map[string]*CalendarDay, 31)
 	order := make([]string, 0, 31)
 	for _, o := range items {
+		// Skipped and voided occurrences no longer represent an expected or
+		// actual charge; including them would inflate both count and total.
+		if o.Status == "skipped" || o.Status == "void" {
+			continue
+		}
 		day, ok := byDate[o.DueDate]
 		if !ok {
 			day = &CalendarDay{Date: o.DueDate, Items: []domain.Occurrence{}}

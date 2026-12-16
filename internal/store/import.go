@@ -5,9 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 // ImportRowInput is one parsed line supplied by the importer.
@@ -64,6 +65,16 @@ func (s *Store) CreateImportBatch(ctx context.Context, ledgerID string, in Impor
 	if err != nil {
 		return domain.ImportBatch{}, nil, err
 	}
+	// Prefetch the ledger's existing dedupe candidates once so the per-row loop
+	// below does not issue a query for every input line (N+1).
+	externalIDs, err := s.loadExternalIDs(ctx, tx, ledgerID)
+	if err != nil {
+		return domain.ImportBatch{}, nil, err
+	}
+	fingerprints, err := s.loadFingerprintCandidates(ctx, tx, ledgerID)
+	if err != nil {
+		return domain.ImportBatch{}, nil, err
+	}
 	rows := make([]domain.ImportRow, 0, len(in.Rows))
 	counts := map[string]int{"ok": 0, "duplicate": 0, "invalid": 0}
 
@@ -75,18 +86,12 @@ func (s *Store) CreateImportBatch(ctx context.Context, ledgerID string, in Impor
 			status, reason = "invalid", row.Error
 		case row.ExternalID != "" && seenExternal[row.ExternalID]:
 			status, reason = "duplicate", "duplicate in file"
-		case row.ExternalID != "" && s.externalIDExists(ctx, tx, ledgerID, row.ExternalID):
+		case row.ExternalID != "" && externalIDs[row.ExternalID]:
 			status, reason = "duplicate", "external id already imported"
 		case row.Fingerprint != "" && seenFingerprint[row.Fingerprint]:
 			status, reason = "duplicate", "duplicate in file"
-		case row.Fingerprint != "":
-			exists, ferr := s.fingerprintExists(ctx, tx, ledgerID, row)
-			if ferr != nil {
-				return domain.ImportBatch{}, nil, ferr
-			}
-			if exists {
-				status, reason = "duplicate", "same date, amount and payee already recorded"
-			}
+		case row.Fingerprint != "" && fingerprintDuplicate(fingerprints, row):
+			status, reason = "duplicate", "same date, amount and payee already recorded"
 		}
 		counts[status]++
 		if row.ExternalID != "" {
@@ -138,39 +143,72 @@ func (s *Store) CreateImportBatch(ctx context.Context, ledgerID string, in Impor
 	return batch, rows, nil
 }
 
-func (s *Store) externalIDExists(ctx context.Context, q querier, ledgerID, externalID string) bool {
-	var n int
-	if err := q.QueryRowContext(ctx,
-		`SELECT COUNT(1) FROM transactions WHERE ledger_id = ? AND external_id = ?
-		   AND deleted_at IS NULL`, ledgerID, externalID).Scan(&n); err != nil {
-		return false
-	}
-	return n > 0
-}
-
-func (s *Store) fingerprintExists(ctx context.Context, q querier, ledgerID string, row ImportRowInput) (bool, error) {
+// loadExternalIDs returns every distinct non-empty external_id already stored in
+// the ledger, used to dedupe an import preview in a single query instead of one
+// query per imported line.
+func (s *Store) loadExternalIDs(ctx context.Context, q querier, ledgerID string) (map[string]bool, error) {
 	rows, err := q.QueryContext(ctx,
-		`SELECT payee FROM transactions WHERE ledger_id = ? AND occurred_on = ?
-		   AND kind = ? AND amount_minor = ? AND deleted_at IS NULL`,
-		ledgerID, row.OccurredOn, row.Kind, row.AmountMinor)
+		`SELECT external_id FROM transactions
+		 WHERE ledger_id = ? AND deleted_at IS NULL
+		   AND external_id IS NOT NULL AND external_id <> ''`, ledgerID)
 	if err != nil {
-		return false, fmt.Errorf("load fingerprint candidates: %w", err)
+		return nil, fmt.Errorf("load external ids: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	target := normalizePayee(row.Payee)
+	out := make(map[string]bool)
 	for rows.Next() {
-		var payee string
-		if err := rows.Scan(&payee); err != nil {
-			return false, fmt.Errorf("scan fingerprint candidate: %w", err)
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan external id: %w", err)
 		}
-		if normalizePayee(payee) == target {
-			return true, nil
-		}
+		out[id] = true
 	}
 	if err := rows.Err(); err != nil {
-		return false, fmt.Errorf("iterate fingerprint candidates: %w", err)
+		return nil, fmt.Errorf("iterate external ids: %w", err)
 	}
-	return false, nil
+	return out, nil
+}
+
+// loadFingerprintCandidates prefetches the ledger's transactions grouped by
+// (occurred_on, kind, amount_minor) with their normalized payees, so the preview
+// can detect fingerprint duplicates without a query per line.
+func (s *Store) loadFingerprintCandidates(ctx context.Context, q querier, ledgerID string) (map[string]map[string]bool, error) {
+	rows, err := q.QueryContext(ctx,
+		`SELECT occurred_on, kind, amount_minor, payee FROM transactions
+		 WHERE ledger_id = ? AND deleted_at IS NULL`, ledgerID)
+	if err != nil {
+		return nil, fmt.Errorf("load fingerprint candidates: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[string]map[string]bool)
+	for rows.Next() {
+		var occurred, kind, payee string
+		var amount int64
+		if err := rows.Scan(&occurred, &kind, &amount, &payee); err != nil {
+			return nil, fmt.Errorf("scan fingerprint candidate: %w", err)
+		}
+		key := occurred + "|" + kind + "|" + strconv.FormatInt(amount, 10)
+		m := out[key]
+		if m == nil {
+			m = make(map[string]bool)
+			out[key] = m
+		}
+		m[normalizePayee(payee)] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate fingerprint candidates: %w", err)
+	}
+	return out, nil
+}
+
+// fingerprintDuplicate reports whether an incoming row matches an already stored
+// transaction on the same date, kind and amount after payee normalization.
+func fingerprintDuplicate(candidates map[string]map[string]bool, row ImportRowInput) bool {
+	m, ok := candidates[row.OccurredOn+"|"+row.Kind+"|"+strconv.FormatInt(row.AmountMinor, 10)]
+	if !ok {
+		return false
+	}
+	return m[normalizePayee(row.Payee)]
 }
 
 // categoryKeysQ maps semantic system keys to category IDs inside one ledger.
@@ -354,15 +392,9 @@ func (s *Store) CommitImportBatch(ctx context.Context, ledgerID, batchID, defaul
 	result := domain.ImportCommit{BatchID: batchID, Duplicates: batch.RowDuplicate, Failed: batch.RowInvalid}
 	now := domain.Now()
 	for _, p := range pending {
-		if p.externalID != "" && s.externalIDExists(ctx, tx, ledgerID, p.externalID) {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE import_rows SET status = 'duplicate', error = 'already imported'
-				 WHERE id = ?`, p.id); err != nil {
-				return domain.ImportCommit{}, fmt.Errorf("mark duplicate row: %w", err)
-			}
-			result.Duplicates++
-			continue
-		}
+		// Duplicate detection relies on the unique index ux_tx_external and the
+		// INSERT ... ON CONFLICT DO NOTHING below, so no per-row existence
+		// COUNT is needed here.
 		rate, fxDate, base, convErr := s.conversion(ctx, tx, ledgerID, accountCurrency,
 			p.occurredOn, p.amountMinor, true)
 		pendingFX := false

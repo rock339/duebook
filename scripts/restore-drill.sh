@@ -4,7 +4,7 @@
 # Env: BACKUP_DIR, BACKUP_PASSPHRASE, BIN, WEB_DIR, DRILL_PORT
 set -euo pipefail
 
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/finance-suite}"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/duebook}"
 BIN="${BIN:-./bin/server}"
 WEB_DIR="${WEB_DIR:-./web}"
 if [ -n "${DRILL_PORT:-}" ]; then

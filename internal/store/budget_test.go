@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 func addExpense(t *testing.T, st *Store, accountID, categoryID, date string, amount int64) domain.Transaction {
@@ -59,7 +59,7 @@ func TestBudgetUsageSemantics(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create income: %v", err)
 	}
-	if _, err := st.CreateTransfer(ctx, testLedger, TransferInput{
+	if _, _, err := st.CreateTransfer(ctx, testLedger, TransferInput{
 		FromAccountID: "acc_cash", ToAccountID: wallet.ID,
 		AmountMinor: 3000, OccurredOn: "2026-12-07",
 	}); err != nil {

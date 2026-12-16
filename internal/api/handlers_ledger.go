@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"finance-suite/internal/cycle"
-	"finance-suite/internal/domain"
-	"finance-suite/internal/store"
+	"duebook/internal/cycle"
+	"duebook/internal/domain"
+	"duebook/internal/store"
 )
 
 func (s *Server) ledgerID(r *http.Request) string {

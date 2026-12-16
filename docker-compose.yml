@@ -1,7 +1,7 @@
 services:
   ledger:
     build: .
-    image: finance-suite:local
+    image: duebook:local
     restart: unless-stopped
     environment:
       ADDR: ":8080"

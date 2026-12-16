@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 // NewAccount is the input for creating an account.

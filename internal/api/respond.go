@@ -9,12 +9,13 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
 
-	"finance-suite/internal/auth"
-	"finance-suite/internal/domain"
+	"duebook/internal/auth"
+	"duebook/internal/domain"
 )
 
 type ctxKey string
@@ -158,14 +159,22 @@ func setVersionHeader(w http.ResponseWriter, version int64) {
 
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/v1") || isPublicAPI(r.URL.Path) {
+		if !strings.HasPrefix(r.URL.Path, "/api/v1") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if isPublicAPI(r.URL.Path) {
+			if r.URL.Path != "/api/v1/healthz" && s.limiter != nil &&
+				!s.allowRequest(w, r, "ip:"+s.clientIP(r)) {
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
 		header := r.Header.Get("Authorization")
 		token := strings.TrimPrefix(header, "Bearer ")
 		if token == "" {
-			writeProblem(w, r, http.StatusUnauthorized, "unauthorized", "missing bearer token", nil)
+			s.writeUnauthorized(w, r, "missing bearer token")
 			return
 		}
 		// API_TOKEN is a legacy bootstrap credential for scripts and migrations.
@@ -195,8 +204,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 					"account is disabled", nil)
 				return
 			}
-			writeProblem(w, r, http.StatusUnauthorized, "unauthorized",
-				"invalid or expired session", nil)
+			s.writeUnauthorized(w, r, "invalid or expired session")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey,
@@ -224,12 +232,59 @@ func isPublicAPI(path string) bool {
 	}
 }
 
-func clientIP(r *http.Request) string {
+// clientIP returns the real client host for rate limiting and audit IPs.
+// By default it trusts only the direct TCP peer (RemoteAddr). When the peer is
+// a configured trusted proxy, it walks X-Forwarded-For right-to-left to find
+// the first hop that is not itself a trusted proxy. Without trust the header
+// is ignored so a spoofing client cannot inflate or divide its rate bucket.
+func (s *Server) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if !s.isTrustedProxy(host) {
+		return host
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		for _, part := range reversed(strings.Split(xff, ",")) {
+			ip := strings.TrimSpace(part)
+			if ip == "" {
+				continue
+			}
+			if !s.isTrustedProxy(ip) {
+				return ip
+			}
+		}
+		return host
+	}
+	if xr := strings.TrimSpace(r.Header.Get("X-Real-IP")); xr != "" {
+		return xr
 	}
 	return host
+}
+
+func (s *Server) isTrustedProxy(host string) bool {
+	if len(s.trustedProxies) == 0 {
+		return false
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	for _, p := range s.trustedProxies {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func reversed(items []string) []string {
+	out := make([]string, len(items))
+	for i, v := range items {
+		out[len(items)-1-i] = v
+	}
+	return out
 }
 
 func principalOf(ctx context.Context) principal {
@@ -246,21 +301,40 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		key := principalOf(r.Context()).ID
-		if key == "" {
-			key = r.RemoteAddr
+		principalID := principalOf(r.Context()).ID
+		if principalID == "" {
+			// Public and rejected-credential requests were counted by
+			// authenticate using the source IP (without the source port).
+			next.ServeHTTP(w, r)
+			return
 		}
-		ok, remaining, reset := s.limiter.Allow(key, time.Now())
-		w.Header().Set("RateLimit-Limit", strconv.Itoa(s.rateLimitValue))
-		w.Header().Set("RateLimit-Remaining", strconv.Itoa(remaining))
-		w.Header().Set("RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
-		if !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(reset).Seconds())+1))
-			writeProblem(w, r, http.StatusTooManyRequests, "rate_limited", "too many requests", nil)
+		if !s.allowRequest(w, r, "token:"+principalID) {
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// writeUnauthorized counts rejected credentials even though authentication
+// stops before the general per-principal limiter. Without this, invalid tokens
+// can be submitted indefinitely without hitting any rate limit.
+func (s *Server) writeUnauthorized(w http.ResponseWriter, r *http.Request, message string) {
+	if s.limiter != nil && !s.allowRequest(w, r, "ip:"+s.clientIP(r)) {
+		return
+	}
+	writeProblem(w, r, http.StatusUnauthorized, "unauthorized", message, nil)
+}
+
+func (s *Server) allowRequest(w http.ResponseWriter, r *http.Request, key string) bool {
+	ok, remaining, reset := s.limiter.Allow(key, time.Now())
+	w.Header().Set("RateLimit-Limit", strconv.Itoa(s.rateLimitValue))
+	w.Header().Set("RateLimit-Remaining", strconv.Itoa(remaining))
+	w.Header().Set("RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+	if !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(reset).Seconds())+1))
+		writeProblem(w, r, http.StatusTooManyRequests, "rate_limited", "too many requests", nil)
+	}
+	return ok
 }
 
 func (s *Server) common(next http.Handler) http.Handler {

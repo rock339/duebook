@@ -10,15 +10,16 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
-	"finance-suite/internal/api"
-	"finance-suite/internal/fx"
-	"finance-suite/internal/mailer"
-	"finance-suite/internal/ratelimit"
-	"finance-suite/internal/scheduler"
-	"finance-suite/internal/store"
+	"duebook/internal/api"
+	"duebook/internal/fx"
+	"duebook/internal/mailer"
+	"duebook/internal/ratelimit"
+	"duebook/internal/scheduler"
+	"duebook/internal/store"
 )
 
 func main() {
@@ -82,6 +83,7 @@ func main() {
 	apiServer := api.New(st, token, webDir, refresher)
 	apiServer.SetReminderRunner(sched)
 	apiServer.SetRateLimiter(ratelimit.New(rateLimit, time.Minute), rateLimit)
+	apiServer.SetTrustedProxies(splitCSV(env("TRUSTED_PROXIES", "")))
 	apiServer.SetExposeResetToken(os.Getenv("EXPOSE_RESET_TOKEN") == "1")
 	apiServer.SetMailer(authSender)
 	log.Printf("rate limit: %d requests/minute per token", rateLimit)
@@ -124,6 +126,17 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func splitCSV(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func durationEnv(key string, fallback time.Duration) time.Duration {

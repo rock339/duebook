@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 // CreateAPIToken issues a token and stores only its hash.

@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	"finance-suite/internal/auth"
-	"finance-suite/internal/domain"
-	"finance-suite/internal/store"
+	"duebook/internal/auth"
+	"duebook/internal/domain"
+	"duebook/internal/store"
 )
 
 func (s *Server) adminListUsers(w http.ResponseWriter, r *http.Request) {

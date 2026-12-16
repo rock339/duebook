@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 // NewUser is the input for creating an account with its own ledger.
@@ -414,6 +414,32 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash string) error {
 	return tx.Commit()
 }
 
+// SetPasswordKeepSession replaces the password hash and revokes all sessions
+// except the currently authenticated one, so a password change does not log
+// the requesting client out.
+func (s *Store) SetPasswordKeepSession(ctx context.Context, userID, keepID, hash string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin set password: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE users SET password_hash = ?, updated_at = ?, version = version + 1
+		 WHERE id = ? AND deleted_at IS NULL`, hash, domain.Now(), userID)
+	if err != nil {
+		return fmt.Errorf("set password: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return &domain.NotFoundError{Entity: "user", ID: userID}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id <> ? AND revoked_at IS NULL`,
+		domain.Now(), userID, keepID); err != nil {
+		return fmt.Errorf("revoke other sessions: %w", err)
+	}
+	return tx.Commit()
+}
+
 // TouchLogin records the latest successful sign-in.
 func (s *Store) TouchLogin(ctx context.Context, userID string) error {
 	_, err := s.db.ExecContext(ctx,
@@ -604,6 +630,20 @@ func (s *Store) ConsumePasswordReset(ctx context.Context, tokenHash string, now 
 		return "", fmt.Errorf("commit reset: %w", err)
 	}
 	return userID, nil
+}
+
+// PurgeExpiredPasswordResets deletes password-reset tokens that have expired or
+// already been used, keeping the table from growing unbounded.
+func (s *Store) PurgeExpiredPasswordResets(ctx context.Context, now time.Time) (int64, error) {
+	stamp := now.Format(time.RFC3339)
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM password_resets WHERE expires_at < ? OR used_at IS NOT NULL`,
+		stamp)
+	if err != nil {
+		return 0, fmt.Errorf("purge password resets: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 // RecordAudit appends a security or administration event.

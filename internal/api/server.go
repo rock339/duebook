@@ -6,14 +6,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
-	"finance-suite/internal/fx"
-	"finance-suite/internal/mailer"
-	"finance-suite/internal/ratelimit"
-	"finance-suite/internal/scheduler"
-	"finance-suite/internal/store"
+	"duebook/internal/fx"
+	"duebook/internal/mailer"
+	"duebook/internal/ratelimit"
+	"duebook/internal/scheduler"
+	"duebook/internal/store"
 )
 
 // Server wires HTTP handlers to the store.
@@ -27,6 +28,10 @@ type Server struct {
 	rateLimitValue int
 	exposeReset    bool
 	mailer         mailer.Sender
+	// trustedProxies lists proxy IPs (CIDR or exact) whose X-Forwarded-For
+	// header may be trusted for real client IP detection. Empty by default so
+	// the header is ignored unless explicitly configured.
+	trustedProxies []netip.Prefix
 }
 
 // ReminderRunner can run one reminder pass on demand.
@@ -61,6 +66,30 @@ func (s *Server) SetRateLimiter(limiter *ratelimit.Limiter, limit int) {
 // SetExposeResetToken returns password reset tokens in the API response.
 // Intended for single-user self-hosting without SMTP; keep it off on the internet.
 func (s *Server) SetExposeResetToken(enabled bool) { s.exposeReset = enabled }
+
+// SetTrustedProxies configures proxy IPs (CIDR or exact) that may append
+// X-Forwarded-For. Only when the direct peer matches one of these is the
+// header consulted for the real client IP. Leaving it empty disables header
+// trust entirely, which is the safe default behind no reverse proxy.
+func (s *Server) SetTrustedProxies(entries []string) {
+	prefixes := make([]netip.Prefix, 0, len(entries))
+	for _, e := range entries {
+		e = strings.TrimSpace(e)
+		if e == "" {
+			continue
+		}
+		if !strings.Contains(e, "/") {
+			if ip, err := netip.ParseAddr(e); err == nil {
+				prefixes = append(prefixes, netip.PrefixFrom(ip, ip.BitLen()))
+			}
+			continue
+		}
+		if p, err := netip.ParsePrefix(e); err == nil {
+			prefixes = append(prefixes, p)
+		}
+	}
+	s.trustedProxies = prefixes
+}
 
 // Handler builds the route table.
 func (s *Server) Handler() http.Handler {

@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"finance-suite/internal/backup"
-	"finance-suite/internal/domain"
-	"finance-suite/internal/fx"
+	"duebook/internal/backup"
+	"duebook/internal/domain"
+	"duebook/internal/fx"
 )
 
 func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {

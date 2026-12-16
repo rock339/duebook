@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"finance-suite/internal/store"
+	"duebook/internal/store"
 )
 
 type fakeSender struct {
@@ -153,3 +153,51 @@ func TestEmailDisabledSkipsEmailJobs(t *testing.T) {
 }
 
 func strPtr(v string) *string { return &v }
+
+// TestRunOnceRetiresStaleJobs verifies the TTL backstop retires a pending job
+// scheduled far before the stale window instead of re-attempting it.
+func TestRunOnceRetiresStaleJobs(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	_, err := st.CreateSubscription(ctx, "ledger_default", store.NewSubscription{
+		Name: "TTL", CategoryID: "cat_subscription", AccountID: "acc_cash",
+		CurrencyCode: "CNY", AmountMinor: 2100, CycleUnit: "month", CycleInterval: 1,
+		AnchorDate: "2026-12-31", AutoRenew: true,
+	})
+	if err != nil {
+		t.Fatalf("create subscription: %v", err)
+	}
+	var ruleID string
+	if err := st.DB().QueryRow(
+		`SELECT r.id FROM reminder_rules r JOIN subscriptions s ON s.id = r.source_id
+		 WHERE s.ledger_id = 'ledger_default' AND r.kind = 'renewal' LIMIT 1`).Scan(&ruleID); err != nil {
+		t.Fatalf("load rule id: %v", err)
+	}
+	sched := New(st, nil, nil, "", log.New(io.Discard, "", 0), time.Minute, time.Hour)
+	now := time.Date(2026, 12, 15, 2, 0, 0, 0, time.UTC)
+	// A job that went pending months ago and was never delivered.
+	at := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	if _, err := st.DB().Exec(
+		`INSERT INTO reminder_jobs(id, ledger_id, rule_id, dedupe_key, title, body,
+			scheduled_at, channel, status, recipient, created_at)
+		 VALUES ('job_stale', 'ledger_default', ?, 'ttl:stale:2026-01-01:1:email',
+		          't', 'b', ?, 'email', 'pending', 'me@example.com', ?)`,
+		ruleID, at, now); err != nil {
+		t.Fatalf("insert stale job: %v", err)
+	}
+
+	res, err := sched.RunOnce(ctx, now)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if res.Skipped != 1 {
+		t.Fatalf("skipped = %d, want 1 (stale job retired)", res.Skipped)
+	}
+	var status string
+	if err := st.DB().QueryRow(`SELECT status FROM reminder_jobs WHERE id = 'job_stale'`).Scan(&status); err != nil {
+		t.Fatalf("load status: %v", err)
+	}
+	if status != "skipped" {
+		t.Fatalf("status = %q, want skipped", status)
+	}
+}

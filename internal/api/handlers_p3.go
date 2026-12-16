@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 func (s *Server) patchImportRow(w http.ResponseWriter, r *http.Request) {

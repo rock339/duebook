@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"math/big"
 
-	"finance-suite/internal/cycle"
-	"finance-suite/internal/domain"
+	"duebook/internal/cycle"
+	"duebook/internal/domain"
 )
 
 // ListCurrencyCodes returns all configured currency codes.

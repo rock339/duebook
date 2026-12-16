@@ -14,7 +14,7 @@ import (
 
 	_ "modernc.org/sqlite" // register the pure-Go SQLite driver
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 //go:embed migrations/*.sql
@@ -323,7 +323,7 @@ func (s *Store) LoadLocationFor(ctx context.Context, ledgerID string) (*time.Loc
 }
 
 // ListCurrencies returns the currency table.
-func (s *Store) ListCurrencies(ctx context.Context) ([]map[string]any, error) {
+func (s *Store) ListCurrencies(ctx context.Context) ([]domain.Currency, error) {
 	rows, err := s.db.QueryContext(ctx,
 		"SELECT code, name, symbol, exponent FROM currencies ORDER BY code")
 	if err != nil {
@@ -331,16 +331,13 @@ func (s *Store) ListCurrencies(ctx context.Context) ([]map[string]any, error) {
 	}
 	defer func() { _ = rows.Close() }()
 
-	out := make([]map[string]any, 0, 8)
+	out := make([]domain.Currency, 0, 8)
 	for rows.Next() {
-		var code, name, symbol string
-		var exp int
-		if err := rows.Scan(&code, &name, &symbol, &exp); err != nil {
+		var c domain.Currency
+		if err := rows.Scan(&c.Code, &c.Name, &c.Symbol, &c.Exponent); err != nil {
 			return nil, fmt.Errorf("scan currency: %w", err)
 		}
-		out = append(out, map[string]any{
-			"code": code, "name": name, "symbol": symbol, "exponent": exp,
-		})
+		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate currencies: %w", err)

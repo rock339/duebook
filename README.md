@@ -2,7 +2,7 @@
 
 自托管的记账 + 订阅管理服务：既要记清每天花了什么，也要管住 iCloud、Apple Music、QQ 会员这类周期性自动扣费。单二进制、单 SQLite 文件、数据不出本机。
 
-当前版本：**0.1.0**（见 [VERSION](VERSION) 与 [CHANGELOG.md](CHANGELOG.md)）。
+当前版本：**0.1.1**（见 [VERSION](VERSION) 与 [CHANGELOG.md](CHANGELOG.md)）。
 
 ## 简介
 
@@ -13,6 +13,10 @@
 - **连接点**：订阅每一期扣费都能落成一笔真实交易，订阅的金额变化也留在同一条时间线上。
 
 技术栈：Go 1.25 + SQLite（纯 Go 驱动，`CGO_ENABLED=0` 可静态编译）；Web 端 Vue 3 + 原生 JS + 手写 CSS，不引第三方 UI 组件库；HTTP API 由 Web 与未来的 iOS / Android 客户端共用。
+
+## 导航
+
+[简介](#简介) · [核心概念](#核心概念) · [特性](#特性) · [架构](#架构) · [目录](#目录) · [快速开始](#快速开始) · [三端客户端](#三端客户端) · [API 概览](#api-概览) · [部署](#部署) · [备份与恢复](#备份与恢复) · [版本](#版本) · [AI 协作开发](#ai-协作开发) · [文档](#文档)
 
 ## 核心概念
 
@@ -40,7 +44,7 @@
 
 - **首次初始化**：空库启动后浏览器进入向导创建第一个管理员；复用 `ledger_default` 并接管旧数据。
 - **登录与会话**：邮箱 + 密码（PBKDF2-HMAC-SHA256，210,000 次）；会话令牌只存 SHA-256 哈希，带过期时间、IP、User-Agent；「我的」可查看并逐个吊销。登录失败按账号 + IP 累计，默认 5 次锁定 15 分钟，可配置。
-- **密码生命周期**：自助改密（改后全部会话失效）、忘记密码一次性令牌（30 分钟、单次使用）、管理员生成临时密码；三种路径都会写审计。找回密码通过可替换的 Sender 发送，默认写服务端日志，配置 SMTP 后真实发信。
+- **密码生命周期**：自助改密（改后吊销其他会话、保留当前会话）、忘记密码一次性令牌（30 分钟、单次使用）、管理员生成临时密码；三种路径都会写审计。找回密码通过可替换的 Sender 发送，默认写服务端日志，配置 SMTP 后真实发信。
 - **用户管理**：管理员可创建、停用、删除账户；停用/删除立即吊销会话；禁止改自己的角色/状态、禁止删除自己、禁止移除最后一个管理员。
 - **每用户独立账本**：注册/创建用户时自动建账本、默认分类与现金账户；业务数据按登录用户 `ledger_id` 隔离，跨账本读取返回 404。
 - **管理后台**：用户列表与分页、系统设置（站点名、开放注册、会话有效期）、审计日志筛选与分页，Web 页面遵循 `--ds-*` 规范。
@@ -117,7 +121,7 @@
 - **服务端算，客户端渲染**：周期、汇率、预算、预测都在服务端完成，客户端只展示结果。
 - **乐观并发**：可编辑资源返回 `version` 与 `ETag`，`PATCH`/`DELETE` 必须带 `If-Match`，缺失 `412`、过期 `409`，不做 last-write-wins。
 - **SQLite 单写连接**：正确性优先，单用户自托管够用，代价是并发吞吐受限。
-- **迁移随启动执行**：`internal/store/migrations/0001_p0.sql` … `0005_p4.sql`，含账户、会话、审计与系统设置。
+- **迁移随启动执行**：`internal/store/migrations/0001_p0.sql` … `0009_reminder_recipient.sql`，含账户、会话、审计、系统设置、分类键与余额汇总。
 
 ## 目录
 
@@ -127,7 +131,7 @@
 ├── internal/
 │   ├── api/               # 路由与 handler、认证、限流、problem+json
 │   ├── store/             # 数据访问、事务、迁移、幂等落账
-│   │   └── migrations/    # 0001_p0 … 0005_p4
+│   │   └── migrations/    # 0001_p0 … 0009_reminder_recipient
 │   ├── auth/              # 密码哈希、会话/重置令牌
 │   ├── cycle/             # 周期推算（月末、闰年、锚定）
 │   ├── money/             # 货币最小单位运算
@@ -207,6 +211,7 @@ WEB_DIR=./web \
 | `FX_REFRESH_INTERVAL` | `6h` | 汇率刷新间隔 |
 | `REMINDER_INTERVAL` | `30s` | 提醒扫描间隔 |
 | `RATE_LIMIT_PER_MIN` | `120` | 每令牌/每 IP 每分钟请求上限，`0` 关闭 |
+| `TRUSTED_PROXIES` | 空 | 逗号分隔的可信反向代理 IP/CIDR；仅来自这些代理时信任 `X-Forwarded-For` |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | 空 / `587` | 邮件通道；用于密码找回与提醒，`SMTP_HOST` 为空时找回邮件写日志 |
 | `REMINDER_EMAIL_TO` | 空 | 邮件收件人；与 `SMTP_HOST` 同时存在才启用 |
 
@@ -322,19 +327,19 @@ curl -fsS http://127.0.0.1:8080/api/v1/healthz
 
 ```bash
 go build -trimpath -o bin/server ./cmd/server
-sudo useradd --system --home /var/lib/finance-suite --shell /usr/sbin/nologin finance-suite
-sudo install -m 0755 bin/server /usr/local/bin/finance-suite
-sudo install -m 0755 scripts/backup.sh /usr/local/bin/finance-suite-backup
-sudo install -d /usr/share/finance-suite && sudo cp -r web/* /usr/share/finance-suite/
-sudo install -d -o finance-suite -g finance-suite /var/lib/finance-suite /var/backups/finance-suite
-sudo install -d /etc/finance-suite && sudo install -m 0600 .env /etc/finance-suite/env
-sudo cp deploy/finance-suite.service deploy/finance-suite-backup.service \
-        deploy/finance-suite-backup.timer /etc/systemd/system/
+sudo useradd --system --home /var/lib/duebook --shell /usr/sbin/nologin duebook
+sudo install -m 0755 bin/server /usr/local/bin/duebook
+sudo install -m 0755 scripts/backup.sh /usr/local/bin/duebook-backup
+sudo install -d /usr/share/duebook && sudo cp -r web/* /usr/share/duebook/
+sudo install -d -o duebook -g duebook /var/lib/duebook /var/backups/duebook
+sudo install -d /etc/duebook && sudo install -m 0600 .env /etc/duebook/env
+sudo cp deploy/duebook.service deploy/duebook-backup.service \
+        deploy/duebook-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now finance-suite.service finance-suite-backup.timer
+sudo systemctl enable --now duebook.service duebook-backup.timer
 ```
 
-- unit 只监听 `127.0.0.1:8080`，`ProtectSystem=strict` + `ReadWritePaths=/var/lib/finance-suite`，运行用户无 shell。
+- unit 只监听 `127.0.0.1:8080`，`ProtectSystem=strict` + `ReadWritePaths=/var/lib/duebook`，运行用户无 shell。
 - 备份 timer 每天 03:30 触发，`Persistent=true` 会补跑错过的任务。
 
 > 这两个部署路径**尚未在真实容器/主机上跑通**：当前开发环境没有 docker，也没有 systemd init，只完成了 `CGO_ENABLED=0` 静态构建（16 MB）与 `systemd-analyze verify` 语法校验。首次部署请自行验证健康检查与重启行为。详见 [docs/release-notes/v0.1.0.md](docs/release-notes/v0.1.0.md)。
@@ -347,12 +352,12 @@ sudo systemctl enable --now finance-suite.service finance-suite-backup.timer
 # 加密备份（口令至少 8 位）
 API_BASE=http://127.0.0.1:8080/api/v1 \
 API_TOKEN="$TOKEN" \
-BACKUP_DIR=/var/backups/finance-suite \
+BACKUP_DIR=/var/backups/duebook \
 BACKUP_PASSPHRASE='至少八位的口令' \
 ./scripts/backup.sh
 
 # 恢复演练：临时端口 + 临时数据库，不动生产
-BACKUP_DIR=/var/backups/finance-suite \
+BACKUP_DIR=/var/backups/duebook \
 BACKUP_PASSPHRASE='至少八位的口令' \
 ./scripts/restore-drill.sh
 ```
@@ -367,7 +372,9 @@ BACKUP_PASSPHRASE='至少八位的口令' \
 
 ## 版本
 
-当前 `0.1.0`。版本号只在 [VERSION](VERSION) 维护一处，HTTP API 契约见 `docs/api.md`，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前 `0.1.1`。版本号只在 [VERSION](VERSION) 维护，构建时经 `-ldflags -X duebook/internal/api.version` 注入（`Makefile` 与 `Dockerfile` 已接线）；HTTP API 契约见 `docs/api.md`，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+0.1.1 是 0.1.0 之上的健壮性/安全/性能收紧，未改变对外功能范围，见 [0.1.1 release notes](docs/release-notes/v0.1.1.md)。
 
 0.1.0 的含义是**功能闭环、单机自托管可用**，不是生产就绪：Docker/systemd 实机部署、真实 SMTP 投递、10 万笔以上数据量仍未验证；Android 已编译并通过 JVM/Compose 测试，但未在真机/模拟器运行；iOS 工程与源码已写全，受 Linux 环境限制未编译。清单见 [release notes](docs/release-notes/v0.1.0.md)。
 
@@ -381,7 +388,7 @@ BACKUP_PASSPHRASE='至少八位的口令' \
 
 **AI 完成的部分**
 
-- 服务端全部代码：`cmd/server`、`internal/*`（api、store、cycle、money、fx、importer、backup、scheduler、mailer、ratelimit、domain）以及 4 个迁移文件。
+- 服务端全部代码：`cmd/server`、`internal/*`（api、store、cycle、money、fx、importer、backup、scheduler、mailer、ratelimit、domain）以及 9 个迁移文件。
 - Web 端全部代码：`web/index.html`、`app.js`、`styles.css`，Vue 3 以 vendored 文件本地托管，无构建步骤、无第三方 UI 库。
 - 三端客户端：Web 交互测试（Vitest）、`clients/android`（Kotlin + Compose + Gradle）、`clients/ios`（SwiftUI + Xcode 工程 + XCTest）。
 - 后端测试：`internal/api` 的 httptest 用例与 `cmd/server` 的环境变量单测。
@@ -431,4 +438,5 @@ BACKUP_PASSPHRASE='至少八位的口令' \
 | [docs/decisions.md](docs/decisions.md) | 关键决策记录与各阶段实测数据 |
 | [docs/delivery.md](docs/delivery.md) | 交付清单、部署手册、备份运维 |
 | [docs/native-build-eval.md](docs/native-build-eval.md) | iOS / Android 构建链评估与前置条件 |
+| [docs/release-notes/v0.1.1.md](docs/release-notes/v0.1.1.md) | 0.1.1 范围与未验证项 |
 | [docs/release-notes/v0.1.0.md](docs/release-notes/v0.1.0.md) | 0.1.0 范围与未验证项 |

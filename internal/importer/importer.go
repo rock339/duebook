@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 // Result is a parsed preview.

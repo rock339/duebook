@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 
 API_BASE="${API_BASE:-http://127.0.0.1:8080/api/v1}"
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/finance-suite}"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/duebook}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
 : "${API_TOKEN:?API_TOKEN is required}"
 

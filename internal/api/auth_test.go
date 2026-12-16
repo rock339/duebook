@@ -1,14 +1,17 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"finance-suite/internal/auth"
-	"finance-suite/internal/domain"
+	"duebook/internal/auth"
+	"duebook/internal/domain"
+	"duebook/internal/ratelimit"
 )
 
 type authBody struct {
@@ -113,6 +116,11 @@ func TestLoginRegistrationSettingsAndIsolation(t *testing.T) {
 	h.expectStatus(wrong, http.StatusUnauthorized, "wrong password")
 	if p := wrong.problem(t); p.Code != "invalid_credentials" {
 		t.Fatalf("code = %q", p.Code)
+	}
+	unknown := h.login("nobody@example.com", "wrong-password")
+	h.expectStatus(unknown, http.StatusUnauthorized, "unknown email")
+	if p := unknown.problem(t); p.Code != "invalid_credentials" {
+		t.Fatalf("unknown email code = %q", p.Code)
 	}
 
 	disabledRegister := h.requestAs("", http.MethodPost, "/api/v1/auth/register", map[string]any{
@@ -253,8 +261,10 @@ func TestUserSessionsAndPasswordChange(t *testing.T) {
 	}, nil)
 	h.expectStatus(changed, http.StatusNoContent, "change password")
 
+	// Changing the password keeps the current session alive, but the other
+	// (already-revoked) session stays invalid and the old password no longer works.
 	h.expectStatus(h.requestAs(admin.Token, http.MethodGet, "/api/v1/auth/me", nil, nil),
-		http.StatusUnauthorized, "old session after password change")
+		http.StatusOK, "current session stays valid after password change")
 	h.expectStatus(h.login("admin@example.com", "password123"), http.StatusUnauthorized, "old password")
 	h.expectStatus(h.login("admin@example.com", "newpassword123"), http.StatusOK, "new password")
 }
@@ -292,6 +302,77 @@ func TestPasswordResetFlow(t *testing.T) {
 	h.expectStatus(reuse, http.StatusUnprocessableEntity, "reused reset token")
 	if p := reuse.problem(t); len(p.Errors) == 0 || p.Errors[0].Code != "reset_token_used" {
 		t.Fatalf("unexpected problem: %+v", p)
+	}
+}
+
+func TestInvalidTokenRateLimitUsesHostWithoutSourcePort(t *testing.T) {
+	h := newHarness(t)
+	h.api.SetRateLimiter(ratelimit.New(2, time.Minute), 2)
+	handler := h.api.Handler()
+
+	for i := 0; i < 3; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+		// Simulate a new TCP connection for every attempt.
+		req.RemoteAddr = fmt.Sprintf("203.0.113.10:%d", 41000+i)
+		req.Header.Set("Authorization", "Bearer invalid-token")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		want := http.StatusUnauthorized
+		if i == 2 {
+			want = http.StatusTooManyRequests
+		}
+		if rec.Code != want {
+			t.Fatalf("attempt %d status = %d, want %d, body = %s", i+1, rec.Code, want, rec.Body.String())
+		}
+		if i == 2 && rec.Header().Get("Retry-After") == "" {
+			t.Fatal("Retry-After header is missing")
+		}
+	}
+}
+
+func TestClientIPTrustedProxyAndSpoofing(t *testing.T) {
+	newServer := func(proxies []string) *Server {
+		s := New(nil, "", "", nil)
+		s.SetTrustedProxies(proxies)
+		return s
+	}
+	mk := func(remote, xff, xri string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil)
+		r.RemoteAddr = remote
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		if xri != "" {
+			r.Header.Set("X-Real-IP", xri)
+		}
+		return r
+	}
+	table := []struct {
+		name    string
+		proxies []string
+		req     *http.Request
+		want    string
+	}{
+		{"no proxy configured ignores header",
+			nil, mk("1.2.3.4:1234", "203.0.113.9", ""), "1.2.3.4"},
+		{"direct peer not trusted ignores header",
+			[]string{"10.0.0.0/8"}, mk("1.2.3.4:1234", "203.0.113.9", ""), "1.2.3.4"},
+		{"trusted proxy uses XFF rightmost non-proxy",
+			[]string{"10.0.0.0/8", "192.168.0.5"}, mk("192.168.0.5:999", "203.0.113.9, 10.0.0.2", ""), "203.0.113.9"},
+		{"trusted proxy skips chained trusted hops",
+			[]string{"10.0.0.0/8", "192.168.0.5"}, mk("192.168.0.5:999", "203.0.113.9, 10.0.0.2, 10.1.0.1", ""), "203.0.113.9"},
+		{"trusted proxy falls back to X-Real-IP",
+			[]string{"10.0.0.1"}, mk("10.0.0.1:80", "1.2.3.4", "5.6.7.8"), "1.2.3.4"},
+		{"exact ip match trusted",
+			[]string{"192.168.1.10"}, mk("192.168.1.10:22", "9.9.9.9", ""), "9.9.9.9"},
+	}
+	for _, tc := range table {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newServer(tc.proxies)
+			if got := s.clientIP(tc.req); got != tc.want {
+				t.Fatalf("clientIP = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

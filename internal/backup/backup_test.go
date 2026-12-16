@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"finance-suite/internal/store"
+	"duebook/internal/store"
 )
 
 func newTestStore(t *testing.T) *store.Store {
@@ -145,7 +145,7 @@ func TestEncryptedBackup(t *testing.T) {
 
 func TestBuildRejectsShortPassphrase(t *testing.T) {
 	source := newTestStore(t)
-	if _, err := Build(context.Background(), source, "short"); err == nil {
+	if _, err := Build(context.Background(), source, "ledger_default", "short"); err == nil {
 		t.Fatal("short passphrase must be rejected")
 	}
 }

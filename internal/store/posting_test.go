@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 func newSubscription(t *testing.T, st *Store, name string, anchor string) domain.Subscription {

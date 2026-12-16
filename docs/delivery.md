@@ -1,7 +1,7 @@
 # 交付清单与部署手册（P0–P3）
 
 日期：2026-12-15
-范围：`/workspace/finance-suite`，单用户自托管记账 + 订阅管理。
+范围：`/workspace/duebook`，单用户自托管记账 + 订阅管理。
 
 ## 1. 交付物
 
@@ -10,7 +10,7 @@
 | 服务端 | `cmd/server`、`internal/{api,store,cycle,money,fx,importer,backup,scheduler,mailer,ratelimit,domain}` |
 | 迁移 | `internal/store/migrations/0001_p0.sql` … `0004_p3.sql` |
 | Web | `web/{index.html,app.js,styles.css}`，Vue 3 本地 vendored，无 UI 库 |
-| 部署 | `Dockerfile`、`docker-compose.yml`、`.dockerignore`、`.env.example`、`deploy/finance-suite.service`、`deploy/finance-suite-backup.{service,timer}` |
+| 部署 | `Dockerfile`、`docker-compose.yml`、`.dockerignore`、`.env.example`、`deploy/duebook.service`、`deploy/duebook-backup.{service,timer}` |
 | 脚本 | `scripts/backup.sh`、`scripts/restore-drill.sh`、`scripts/smoke.py`、`Makefile` |
 | 文档 | `docs/api.md`、`docs/decisions.md`、`docs/native-build-eval.md`、本文件 |
 
@@ -69,21 +69,21 @@ curl -fsS http://127.0.0.1:8080/api/v1/healthz
 
 ```bash
 go build -trimpath -o bin/server ./cmd/server
-sudo useradd --system --home /var/lib/finance-suite --shell /usr/sbin/nologin finance-suite
-sudo install -m 0755 bin/server /usr/local/bin/finance-suite
-sudo install -m 0755 scripts/backup.sh /usr/local/bin/finance-suite-backup
-sudo install -d /usr/share/finance-suite && sudo cp -r web/* /usr/share/finance-suite/
-sudo install -d -o finance-suite -g finance-suite /var/lib/finance-suite /var/backups/finance-suite
-sudo install -d /etc/finance-suite
-sudo install -m 0600 .env /etc/finance-suite/env
-sudo cp deploy/finance-suite.service deploy/finance-suite-backup.service \
-        deploy/finance-suite-backup.timer /etc/systemd/system/
+sudo useradd --system --home /var/lib/duebook --shell /usr/sbin/nologin duebook
+sudo install -m 0755 bin/server /usr/local/bin/duebook
+sudo install -m 0755 scripts/backup.sh /usr/local/bin/duebook-backup
+sudo install -d /usr/share/duebook && sudo cp -r web/* /usr/share/duebook/
+sudo install -d -o duebook -g duebook /var/lib/duebook /var/backups/duebook
+sudo install -d /etc/duebook
+sudo install -m 0600 .env /etc/duebook/env
+sudo cp deploy/duebook.service deploy/duebook-backup.service \
+        deploy/duebook-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now finance-suite.service finance-suite-backup.timer
+sudo systemctl enable --now duebook.service duebook-backup.timer
 ```
 
-- `finance-suite.service` 只监听 `127.0.0.1:8080`，由反向代理暴露 HTTPS。
-- `ProtectSystem=strict` + `ReadWritePaths=/var/lib/finance-suite`，运行用户无 shell。
+- `duebook.service` 只监听 `127.0.0.1:8080`，由反向代理暴露 HTTPS。
+- `ProtectSystem=strict` + `ReadWritePaths=/var/lib/duebook`，运行用户无 shell。
 - 备份 timer 每天 03:30，`Persistent=true` 会补跑错过的任务。
 
 ## 7. 备份与恢复演练
@@ -92,12 +92,12 @@ sudo systemctl enable --now finance-suite.service finance-suite-backup.timer
 # 手动备份（加密）
 API_BASE=http://127.0.0.1:8080/api/v1 \
 API_TOKEN="$BOOTSTRAP_TOKEN" \
-BACKUP_DIR=/var/backups/finance-suite \
+BACKUP_DIR=/var/backups/duebook \
 BACKUP_PASSPHRASE='至少八位的口令' \
 ./scripts/backup.sh
 
 # 用最新备份做演练：启动临时实例 + 临时数据库，不动生产
-BACKUP_DIR=/var/backups/finance-suite \
+BACKUP_DIR=/var/backups/duebook \
 BACKUP_PASSPHRASE='至少八位的口令' \
 ./scripts/restore-drill.sh
 ```

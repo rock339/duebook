@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"finance-suite/internal/domain"
-	"finance-suite/internal/importer"
-	"finance-suite/internal/store"
+	"duebook/internal/domain"
+	"duebook/internal/importer"
+	"duebook/internal/store"
 )
 
 const maxImportBytes = 8 << 20

@@ -2,6 +2,33 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.1] - 2026-12-15
+
+在 0.1.0 功能闭环的基础上做的一轮健壮性、安全性与性能收紧。
+
+### 修复
+
+- **登录与找回密码时序**：对未知邮箱执行同样的口令哈希/重置令牌生成流程，避免通过响应时间枚举已注册邮箱。
+- **改密会话策略**：改密后保留当前会话、仅吊销其他会话，不再强制把当前设备一并登出。
+- **转账幂等**：`POST /transfers` 支持客户端 `id` 作为幂等键，重复提交返回既有两条腿，不重复入账。
+- **反向代理识别**：新增 `TRUSTED_PROXIES`，仅在白名单代理转发时信任 `X-Forwarded-For`，其余按直连地址取客户端 IP。
+- **金额边界**：`monthlyAmount` 改用大整数中间值防溢出；`FormatMinor` 正确处理 `math.MinInt64`；周期/预算换算全程整数。
+- **UTF-8 安全截断**：User-Agent 等客户端输入按完整字符截断，不再切出半个多字节字符。
+- **提醒与清理**：提醒作业加 TTL 与旧作业撤销；调度器顺带清理过期/已用的密码重置令牌。
+
+### 性能
+
+- **导入去重**：移除逐行 `externalIDExists` 预检查，依赖唯一索引 + `ON CONFLICT DO NOTHING` 完成去重。
+- **报表汇率**：分类/现金流报表与订阅成本报表合并重复汇率查询，按货币缓存 exponent 与汇率。
+- **周期展开**：订阅期次投影复用账本币种与 exponents，不再为每一期重复查询元数据。
+- **SMTP**：邮件发送加入超时控制，避免慢上游长时间占用请求。
+
+### 工程
+
+- 模块名由 `finance-suite` 重命名为 `duebook`（`go.mod` 与全部内部 import）。
+- 版本号统一由 `VERSION` 经 `-ldflags -X duebook/internal/api.version` 注入，Makefile 与 Dockerfile 均已接入。
+- 部署产物（Docker 镜像、systemd unit、运行用户/目录、备份脚本）中的 `finance-suite` 命名统一改为 `duebook`。
+
 ## [0.1.0] - 2026-12-15
 
 首个可自托管运行的完整版本：记账与订阅管理共用账户、分类与币种体系，订阅扣费可落成真实账目。
@@ -42,3 +69,4 @@
 Docker 镜像构建与 compose 启动、systemd 实际启动、真实 SMTP 投递、10 万笔以上数据量压测、iOS / Android 客户端构建、Safari / Firefox 浏览器兼容。详见 [release notes](docs/release-notes/v0.1.0.md)。
 
 [0.1.0]: https://github.com/rock339/duebook/releases/tag/v0.1.0
+[0.1.1]: https://github.com/rock339/duebook/releases/tag/v0.1.1

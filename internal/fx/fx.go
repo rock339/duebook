@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"finance-suite/internal/domain"
-	"finance-suite/internal/store"
+	"duebook/internal/domain"
+	"duebook/internal/store"
 )
 
 // DefaultBaseURL is the Frankfurter v1 endpoint (ECB reference rates).
@@ -60,7 +60,7 @@ func (c *Client) Latest(ctx context.Context, base string) (map[string]string, st
 		return nil, "", &FetchError{Op: "build request", Err: err}
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "finance-suite/0.2")
+	req.Header.Set("User-Agent", "duebook/0.2")
 
 	res, err := c.http.Do(req)
 	if err != nil {

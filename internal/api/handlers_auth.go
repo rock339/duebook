@@ -2,15 +2,17 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
-	"finance-suite/internal/auth"
-	"finance-suite/internal/domain"
-	"finance-suite/internal/store"
+	"duebook/internal/auth"
+	"duebook/internal/domain"
+	"duebook/internal/store"
 )
 
 type authResult struct {
@@ -19,6 +21,14 @@ type authResult struct {
 	SessionID string      `json:"session_id"`
 	User      domain.User `json:"user"`
 }
+
+// Fixed valid encoding with the same iteration count as real password hashes.
+// It deliberately does not correspond to a usable credential.
+const dummyPasswordHash = "pbkdf2-sha256$210000$ZHVlYm9vay1kdW1teS1wYXNzd29yZC1zYWx0$IzALlLSKA5J9chU3xxXlGLI84qEgwJ5qc6jd5gTEBbY"
+
+// version is the reported server version. Overridable at build time with
+// -ldflags "-X duebook/internal/api.version=...".
+var version = "0.1.1"
 
 func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) {
 	needs, err := s.store.NeedsSetup(r.Context())
@@ -35,7 +45,7 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) {
 		"needs_setup":        needs,
 		"allow_registration": settings.AllowRegistration,
 		"site_name":          settings.SiteName,
-		"version":            "0.1.0",
+		"version":            version,
 	})
 }
 
@@ -121,13 +131,23 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if until, locked, lockErr := s.store.LoginLocked(r.Context(), email, ip, now); lockErr == nil && locked {
 		s.loginLocked(w, r, until, now)
 		return
 	}
 	user, hash, err := s.store.GetUserByEmail(r.Context(), email)
-	if err != nil || !auth.VerifyPassword(hash, body.Password) {
+	if err != nil {
+		var notFound *domain.NotFoundError
+		if !errors.As(err, &notFound) {
+			s.fail(w, r, err)
+			return
+		}
+		// Perform the same KDF for unknown accounts so response timing does
+		// not reveal whether an email address is registered.
+		hash = dummyPasswordHash
+	}
+	if !auth.VerifyPassword(hash, body.Password) {
 		lockedUntil, _ := s.store.RecordLoginFailure(r.Context(), email, ip,
 			settings.LoginMaxFailures, time.Duration(settings.LoginLockoutMinutes)*time.Minute, now)
 		s.auditAs("", r, "auth.login_failed", "user", "", map[string]any{"email": email})
@@ -283,7 +303,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.store.SetPassword(r.Context(), p.UserID, newHash); err != nil {
+	if err := s.store.SetPasswordKeepSession(r.Context(), p.UserID, p.SessionID, newHash); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -338,16 +358,19 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		"message": "如果该邮箱存在，重置令牌已生成。请查看服务端日志或联系管理员。",
 	}
 	user, hash, err := s.store.GetUserByEmail(r.Context(), email)
-	if err == nil && hash != "" && user.Status == "active" {
-		token, tokenHash, terr := auth.NewToken("fs_reset_")
-		if terr == nil {
+	active := err == nil && hash != "" && user.Status == "active"
+	// Always generate a reset token, even for unknown or inactive accounts, so
+	// response timing does not reveal whether an email address is registered.
+	token, tokenHash, terr := auth.NewToken("fs_reset_")
+	if terr == nil {
+		if active {
 			if terr = s.store.CreatePasswordReset(r.Context(), user.ID, tokenHash, 30*time.Minute); terr == nil {
 				subject := "重置 Duebook 密码"
-				body := fmt.Sprintf(
+				text := fmt.Sprintf(
 					"你的 Duebook 密码重置令牌是：\n\n%s\n\n"+
 						"请在 30 分钟内在 Web 的「找回密码 → 已有令牌」中使用；令牌只能使用一次。\n"+
 						"如果这不是你发起的请求，请忽略本邮件。", token)
-				if sendErr := s.mailer.Send(r.Context(), user.Email, subject, body); sendErr != nil {
+				if sendErr := s.mailer.Send(r.Context(), user.Email, subject, text); sendErr != nil {
 					s.auditAs(user.ID, r, "auth.password_reset_email_failed", "user", user.ID,
 						map[string]any{"error": sendErr.Error()})
 					log.Printf("password reset email failed for %s: %v", email, sendErr)
@@ -360,6 +383,13 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 					response["reset_token"] = token
 				}
 			}
+		} else {
+			// Unknown account: keep the same token-generation + DB round-trip
+			// cost so response timing does not reveal whether the address is
+			// registered. The insert is rejected by the users FK constraint and
+			// harmlessly ignored; a real e-mail is only ever sent on the
+			// active path.
+			_ = s.store.CreatePasswordReset(r.Context(), domain.NewID(), tokenHash, time.Minute)
 		}
 	}
 	writeJSON(w, http.StatusAccepted, response)
@@ -420,7 +450,7 @@ func (s *Server) issueSession(r *http.Request, user domain.User) (authResult, er
 		return authResult{}, err
 	}
 	session, err := s.store.CreateSession(r.Context(), user.ID, hash,
-		truncate(r.UserAgent(), 200), clientIP(r), time.Duration(ttlDays)*24*time.Hour)
+		truncate(r.UserAgent(), 200), s.clientIP(r), time.Duration(ttlDays)*24*time.Hour)
 	if err != nil {
 		return authResult{}, err
 	}
@@ -450,13 +480,29 @@ func (s *Server) auditAs(actor string, r *http.Request, action, entityType, enti
 		EntityType:  entityType,
 		EntityID:    entityID,
 		Detail:      payload,
-		IP:          clientIP(r),
+		IP:          s.clientIP(r),
 	})
 }
 
 func truncate(value string, max int) string {
+	if max <= 0 {
+		return ""
+	}
 	if len(value) <= max {
 		return value
 	}
-	return value[:max]
+	// Cut at the last full UTF-8 rune that still fits within max bytes, so a
+	// multi-byte character whose tail would exceed the limit is dropped whole.
+	cut := 0
+	for i := range value {
+		if i >= max {
+			break
+		}
+		_, size := utf8.DecodeRuneInString(value[i:])
+		if i+size > max {
+			break
+		}
+		cut = i + size
+	}
+	return value[:cut]
 }

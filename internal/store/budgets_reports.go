@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"time"
 
-	"finance-suite/internal/cycle"
-	"finance-suite/internal/domain"
+	"duebook/internal/cycle"
+	"duebook/internal/domain"
+	"duebook/internal/money"
 )
 
 // NewBudget is the input for creating a budget.
@@ -230,7 +233,17 @@ func budgetRange(b domain.Budget, month string) (string, string) {
 		year := month[:4]
 		return year + "-01-01", year + "-12-31"
 	}
-	return month + "-01", month + "-31"
+	return monthBounds(month)
+}
+
+// monthBounds returns the first and last calendar day of a YYYY-MM month.
+func monthBounds(month string) (string, string) {
+	t, err := time.Parse("2006-01", month)
+	if err != nil {
+		return month + "-01", month + "-31"
+	}
+	last := time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, time.UTC)
+	return t.Format("2006-01-02"), last.Format("2006-01-02")
 }
 
 // SummaryBucket is one row of the income/expense report.
@@ -493,12 +506,41 @@ func (s *Store) monthlyEquivalent(ctx context.Context, ledgerID, baseCurrency, t
 	}
 	_ = rows.Close()
 
+	baseExp, err := currencyExponentQ(ctx, s.db, baseCurrency)
+	if err != nil {
+		return 0, err
+	}
+
+	// Resolve the exponent and rate once per currency instead of issuing the
+	// same metadata/fx queries for every subscription sharing that currency.
+	type fx struct {
+		exp  int
+		rate string
+	}
+	fxByCurrency := make(map[string]fx, len(plans))
 	var total int64
 	for _, p := range plans {
 		monthly := monthlyAmount(p.amount, p.unit, p.interval)
-		_, _, base, err := s.conversion(ctx, s.db, ledgerID, p.currency, today, monthly, false)
+		if p.currency == baseCurrency {
+			total += monthly
+			continue
+		}
+		got, ok := fxByCurrency[p.currency]
+		if !ok {
+			exp, err := currencyExponentQ(ctx, s.db, p.currency)
+			if err != nil {
+				return 0, err
+			}
+			rate, _, err := fxRateQ(ctx, s.db, baseCurrency, p.currency, today, false)
+			if err != nil {
+				return 0, err
+			}
+			got = fx{exp: exp, rate: rate}
+			fxByCurrency[p.currency] = got
+		}
+		base, err := money.Convert(monthly, got.exp, baseExp, got.rate)
 		if err != nil {
-			return 0, err
+			return 0, &domain.ValidationError{Field: "amount_minor", Code: "fx_conversion_failed", Detail: err.Error()}
 		}
 		total += base
 	}
@@ -509,18 +551,38 @@ func monthlyAmount(amount int64, unit string, interval int) int64 {
 	if interval < 1 {
 		interval = 1
 	}
-	var v float64
+	// Integer rounding half up: round((q + r/d)) -> (n + d/2) / d.
 	switch unit {
 	case "year":
-		v = float64(amount) / float64(12*interval)
+		d := int64(12) * int64(interval)
+		return (amount + d/2) / d
 	case "week":
-		v = float64(amount) * 52 / 12 / float64(interval)
+		d := int64(12) * int64(interval)
+		return mulDivRound(amount, 52, d)
 	case "day":
-		v = float64(amount) * 30.4375 / float64(interval)
+		// 30.4375 == 487/16, kept as integers to avoid float rounding.
+		d := int64(16) * int64(interval)
+		return mulDivRound(amount, 487, d)
 	default:
-		v = float64(amount) / float64(interval)
+		d := int64(interval)
+		return (amount + d/2) / d
 	}
-	return int64(v + 0.5)
+}
+
+// mulDivRound computes (amount*num + den/2) / den using a big.Int intermediate
+// so large amounts cannot overflow before the division, clamping the result to
+// the int64 range.
+func mulDivRound(amount, num, den int64) int64 {
+	v := new(big.Int).Mul(big.NewInt(amount), big.NewInt(num))
+	v.Add(v, big.NewInt(den/2))
+	v.Quo(v, big.NewInt(den))
+	if !v.IsInt64() {
+		if v.Sign() > 0 {
+			return math.MaxInt64
+		}
+		return math.MinInt64
+	}
+	return v.Int64()
 }
 
 // Trend fills every month in the window, including months without activity.
@@ -722,13 +784,42 @@ func (s *Store) SubscriptionCosts(ctx context.Context, ledgerID string) (Subscri
 	_ = rows.Close()
 
 	report := SubscriptionCostReport{Currency: ledger.BaseCurrency, Items: items}
+	baseExp, err := currencyExponentQ(ctx, s.db, ledger.BaseCurrency)
+	if err != nil {
+		return SubscriptionCostReport{}, err
+	}
+	// Resolve exponent and rate once per currency instead of re-issuing the
+	// same metadata/fx queries for every subscription sharing a currency.
+	type fx struct {
+		exp  int
+		rate string
+	}
+	fxByCurrency := make(map[string]fx, len(report.Items))
 	for i := range report.Items {
-		_, _, base, err := s.conversion(ctx, s.db, ledgerID, report.Items[i].Currency, today,
-			report.Items[i].AnnualMinor, false)
-		if err != nil {
-			return SubscriptionCostReport{}, err
+		it := &report.Items[i]
+		if it.Currency == ledger.BaseCurrency {
+			it.AnnualBaseMinor = it.AnnualMinor
+			report.TotalAnnualBaseMinor += it.AnnualMinor
+			continue
 		}
-		report.Items[i].AnnualBaseMinor = base
+		got, ok := fxByCurrency[it.Currency]
+		if !ok {
+			exp, err := currencyExponentQ(ctx, s.db, it.Currency)
+			if err != nil {
+				return SubscriptionCostReport{}, err
+			}
+			rate, _, err := fxRateQ(ctx, s.db, ledger.BaseCurrency, it.Currency, today, false)
+			if err != nil {
+				return SubscriptionCostReport{}, err
+			}
+			got = fx{exp: exp, rate: rate}
+			fxByCurrency[it.Currency] = got
+		}
+		base, err := money.Convert(it.AnnualMinor, got.exp, baseExp, got.rate)
+		if err != nil {
+			return SubscriptionCostReport{}, &domain.ValidationError{Field: "amount_minor", Code: "fx_conversion_failed", Detail: err.Error()}
+		}
+		it.AnnualBaseMinor = base
 		report.TotalAnnualBaseMinor += base
 	}
 	report.MonthlyEquivalentMinor = report.TotalAnnualBaseMinor / 12

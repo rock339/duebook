@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"finance-suite/internal/domain"
-	"finance-suite/internal/store"
+	"duebook/internal/domain"
+	"duebook/internal/store"
 )
 
 func (s *Server) checkCategoryKind(ctx context.Context, ledgerID, id, kind string) error {
@@ -189,6 +189,7 @@ func (s *Server) restoreTransaction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createTransfer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		ID            string `json:"id"`
 		FromAccountID string `json:"from_account_id"`
 		ToAccountID   string `json:"to_account_id"`
 		AmountMinor   int64  `json:"amount_minor"`
@@ -207,13 +208,17 @@ func (s *Server) createTransfer(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	legs, err := s.store.CreateTransfer(r.Context(), s.ledgerID(r), store.TransferInput{
-		FromAccountID: body.FromAccountID, ToAccountID: body.ToAccountID,
+	legs, created, err := s.store.CreateTransfer(r.Context(), s.ledgerID(r), store.TransferInput{
+		GroupID: body.ID, FromAccountID: body.FromAccountID, ToAccountID: body.ToAccountID,
 		AmountMinor: body.AmountMinor, OccurredOn: body.OccurredOn, Note: body.Note,
 	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"data": legs})
+	status := http.StatusCreated
+	if !created {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, map[string]any{"data": legs})
 }

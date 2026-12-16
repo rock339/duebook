@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"finance-suite/internal/store"
+	"duebook/internal/store"
 )
 
 const testToken = "test-token"
@@ -43,6 +43,7 @@ func (m *captureMailer) messages() []sentMail {
 type harness struct {
 	t    *testing.T
 	st   *store.Store
+	api  *Server
 	srv  *httptest.Server
 	mail *captureMailer
 }
@@ -76,7 +77,7 @@ func newHarnessWithToken(t *testing.T, token string, exposeReset bool) *harness 
 			t.Logf("close store: %v", cerr)
 		}
 	})
-	return &harness{t: t, st: st, srv: srv, mail: mail}
+	return &harness{t: t, st: st, api: apiServer, srv: srv, mail: mail}
 }
 
 type apiResponse struct {

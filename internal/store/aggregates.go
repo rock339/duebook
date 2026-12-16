@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"finance-suite/internal/domain"
+	"duebook/internal/domain"
 )
 
 // txBalanceDelta is the signed effect of one transaction on its account

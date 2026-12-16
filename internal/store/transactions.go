@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"finance-suite/internal/cycle"
-	"finance-suite/internal/domain"
-	"finance-suite/internal/money"
+	"duebook/internal/cycle"
+	"duebook/internal/domain"
+	"duebook/internal/money"
 )
 
 // querier is implemented by both *sql.DB and *sql.Tx.
@@ -118,6 +118,55 @@ func (s *Store) conversion(ctx context.Context, q querier, ledgerID, currency, d
 		return "", "", 0, err
 	}
 	base, err := money.Convert(amount, exp, baseExp, rate)
+	if err != nil {
+		return "", "", 0, &domain.ValidationError{Field: "amount_minor", Code: "fx_conversion_failed", Detail: err.Error()}
+	}
+	return rate, rateDate, base, nil
+}
+
+// fxCache memoizes a ledger's base currency, base exponent and per-currency
+// exponents so repeated conversions in a loop avoid re-querying constant
+// metadata. The fx rate is still resolved per date, as it legitimately varies.
+type fxCache struct {
+	baseCurrency string
+	baseExp      int
+	exps         map[string]int
+}
+
+func (s *Store) newFxCache(ctx context.Context, q querier, ledgerID string) (*fxCache, error) {
+	fc := &fxCache{exps: map[string]int{}}
+	if err := q.QueryRowContext(ctx,
+		"SELECT base_currency FROM ledgers WHERE id = ?", ledgerID).Scan(&fc.baseCurrency); err != nil {
+		return nil, fmt.Errorf("load ledger base currency: %w", err)
+	}
+	baseExp, err := currencyExponentQ(ctx, q, fc.baseCurrency)
+	if err != nil {
+		return nil, err
+	}
+	fc.baseExp = baseExp
+	fc.exps[fc.baseCurrency] = baseExp
+	return fc, nil
+}
+
+// convert mirrors conversion but reuses cached base currency and exponents.
+func (fc *fxCache) convert(ctx context.Context, q querier, currency, date string, amount int64, strict bool) (string, string, int64, error) {
+	if currency == fc.baseCurrency {
+		return "1", date, amount, nil
+	}
+	exp, ok := fc.exps[currency]
+	if !ok {
+		var err error
+		exp, err = currencyExponentQ(ctx, q, currency)
+		if err != nil {
+			return "", "", 0, err
+		}
+		fc.exps[currency] = exp
+	}
+	rate, rateDate, err := fxRateQ(ctx, q, fc.baseCurrency, currency, date, strict)
+	if err != nil {
+		return "", "", 0, err
+	}
+	base, err := money.Convert(amount, exp, fc.baseExp, rate)
 	if err != nil {
 		return "", "", 0, &domain.ValidationError{Field: "amount_minor", Code: "fx_conversion_failed", Detail: err.Error()}
 	}
@@ -369,8 +418,18 @@ func (s *Store) UpdateTransaction(ctx context.Context, ledgerID, id string, cate
 		return domain.Transaction{}, fmt.Errorf("update transaction: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		if _, gerr := s.GetTransaction(ctx, ledgerID, id); gerr != nil {
-			return domain.Transaction{}, gerr
+		// The transaction still holds the only connection. Check existence
+		// through tx instead of calling s.db, which would wait for another
+		// connection and deadlock until the request context is cancelled.
+		var exists int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(1) FROM transactions
+			 WHERE ledger_id = ? AND id = ? AND deleted_at IS NULL`,
+			ledgerID, id).Scan(&exists); err != nil {
+			return domain.Transaction{}, fmt.Errorf("check transaction after version conflict: %w", err)
+		}
+		if exists == 0 {
+			return domain.Transaction{}, &domain.NotFoundError{Entity: "transaction", ID: id}
 		}
 		return domain.Transaction{}, &domain.ConflictError{Code: "version_conflict", Message: "transaction version mismatch"}
 	}
@@ -506,6 +565,9 @@ func deref(v *string) string {
 
 // TransferInput describes a transfer between two accounts.
 type TransferInput struct {
+	// GroupID, when set, is the idempotency key: a transfer with this group id
+	// already present for the ledger is returned instead of inserted again.
+	GroupID       string
 	FromAccountID string
 	ToAccountID   string
 	AmountMinor   int64
@@ -513,40 +575,51 @@ type TransferInput struct {
 	Note          string
 }
 
-// CreateTransfer creates the paired legs of a transfer.
-func (s *Store) CreateTransfer(ctx context.Context, ledgerID string, in TransferInput) ([]domain.Transaction, error) {
+// CreateTransfer creates the paired legs of a transfer. It returns created=false
+// when an identical transfer (same GroupID) is already recorded for the ledger.
+func (s *Store) CreateTransfer(ctx context.Context, ledgerID string, in TransferInput) ([]domain.Transaction, bool, error) {
+	if in.GroupID != "" {
+		if existing, err := s.transferByGroup(ctx, ledgerID, in.GroupID); err == nil {
+			return existing, false, nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, false, err
+		}
+	}
 	if in.FromAccountID == in.ToAccountID {
-		return nil, &domain.ValidationError{Field: "to_account_id", Code: "same_account"}
+		return nil, false, &domain.ValidationError{Field: "to_account_id", Code: "same_account"}
 	}
 	from, err := s.GetAccount(ctx, ledgerID, in.FromAccountID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	to, err := s.GetAccount(ctx, ledgerID, in.ToAccountID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if from.CurrencyCode != to.CurrencyCode {
-		return nil, &domain.ValidationError{Field: "to_account_id", Code: "currency_mismatch",
+		return nil, false, &domain.ValidationError{Field: "to_account_id", Code: "currency_mismatch",
 			Detail: "cross-currency transfers are not supported in P0"}
 	}
 	rate, fxDate, base, err := s.conversion(ctx, s.db, ledgerID, from.CurrencyCode, in.OccurredOn, in.AmountMinor, true)
 	if errors.Is(err, ErrFXMissing) {
-		return nil, &domain.ValidationError{Field: "fx_rate", Code: "fx_rate_missing",
+		return nil, false, &domain.ValidationError{Field: "fx_rate", Code: "fx_rate_missing",
 			Detail: "transfers require a rate on or before " + in.OccurredOn}
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	group := domain.NewID()
+	group := in.GroupID
+	if group == "" {
+		group = domain.NewID()
+	}
 	outID := domain.NewID()
 	inID := domain.NewID()
 	now := domain.Now()
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("begin transfer: %w", err)
+		return nil, false, fmt.Errorf("begin transfer: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -561,31 +634,58 @@ func (s *Store) CreateTransfer(ctx context.Context, ledgerID string, in Transfer
 		VALUES (?, ?, 'transfer', ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, '', ?, ?, 'posted', 'manual', ?, ?, 1)`
 	if _, err = tx.ExecContext(ctx, insert, outID, ledgerID, from.ID, in.AmountMinor,
 		from.CurrencyCode, rate, fxDate, base, group, inID, "out", in.Note, in.OccurredOn, now, now); err != nil {
-		return nil, fmt.Errorf("insert transfer out: %w", err)
+		return nil, false, fmt.Errorf("insert transfer out: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, insert, inID, ledgerID, to.ID, in.AmountMinor,
 		to.CurrencyCode, rate, fxDate, base, group, outID, "in", in.Note, in.OccurredOn, now, now); err != nil {
-		return nil, fmt.Errorf("insert transfer in: %w", err)
+		return nil, false, fmt.Errorf("insert transfer in: %w", err)
 	}
 	if err = adjustBalanceQ(ctx, tx, from.ID, -in.AmountMinor); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err = adjustBalanceQ(ctx, tx, to.ID, in.AmountMinor); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err = tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit transfer: %w", err)
+		return nil, false, fmt.Errorf("commit transfer: %w", err)
 	}
 
 	outTx, err := s.GetTransaction(ctx, ledgerID, outID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	inTx, err := s.GetTransaction(ctx, ledgerID, inID)
 	if err != nil {
+		return nil, false, err
+	}
+	return []domain.Transaction{outTx, inTx}, true, nil
+}
+
+// transferByGroup returns the two legs of an existing transfer group.
+func (s *Store) transferByGroup(ctx context.Context, ledgerID, groupID string) ([]domain.Transaction, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+txColumns+` FROM transactions
+		 WHERE ledger_id = ? AND transfer_group_id = ? AND kind = 'transfer'
+		 ORDER BY transfer_direction`, ledgerID, groupID)
+	if err != nil {
 		return nil, err
 	}
-	return []domain.Transaction{outTx, inTx}, nil
+	defer func() { _ = rows.Close() }()
+	out := make([]domain.Transaction, 0, 2)
+	for rows.Next() {
+		t, err := scanTransaction(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return out, nil
 }
 
 // SetTransactionFXRate fills a pending rate and recomputes the base amount.

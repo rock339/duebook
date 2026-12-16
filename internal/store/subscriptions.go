@@ -3,13 +3,14 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
-	"finance-suite/internal/cycle"
-	"finance-suite/internal/domain"
+	"duebook/internal/cycle"
+	"duebook/internal/domain"
 )
 
 // NewSubscription is the input for creating a subscription.
@@ -156,7 +157,7 @@ func (s *Store) CreateSubscription(ctx context.Context, ledgerID string, in NewS
 		return domain.Subscription{}, fmt.Errorf("insert initial price: %w", err)
 	}
 	if err = s.recordChangeQ(ctx, tx, ledgerID, "subscription", sub.ID, "create",
-		today, "{}", fmt.Sprintf(`{"name":%q}`, sub.Name)); err != nil {
+		today, "{}", changeJSON("name", sub.Name)); err != nil {
 		return domain.Subscription{}, err
 	}
 	if err = s.ensureReminderRulesQ(ctx, tx, ledgerID, sub.ID, sub.TrialEndDate); err != nil {
@@ -366,7 +367,7 @@ func (s *Store) UpdateSubscription(ctx context.Context, ledgerID string, in doma
 		}
 	}
 	if err = s.recordChangeQ(ctx, tx, ledgerID, "subscription", in.ID, "update",
-		today, "{}", fmt.Sprintf(`{"name":%q}`, in.Name)); err != nil {
+		today, "{}", changeJSON("name", in.Name)); err != nil {
 		return domain.Subscription{}, err
 	}
 	if err = s.ensureReminderRulesQ(ctx, tx, ledgerID, in.ID, in.TrialEndDate); err != nil {
@@ -386,6 +387,11 @@ func (s *Store) UpdateSubscription(ctx context.Context, ledgerID string, in doma
 		return domain.Subscription{}, fmt.Errorf("reload subscription: %w", err)
 	}
 	if err = s.generateOccurrencesQ(ctx, tx, updated, today); err != nil {
+		return domain.Subscription{}, err
+	}
+	// Cancel any not-yet-delivered reminder jobs so stale plans from the old
+	// schedule never fire; the next expand pass rebuilds them from the new plan.
+	if _, err = s.cancelPendingReminderJobsQ(ctx, tx, in.ID); err != nil {
 		return domain.Subscription{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -422,6 +428,9 @@ func (s *Store) DeleteSubscription(ctx context.Context, ledgerID, id string, ver
 		   AND status = 'planned' AND due_date >= ?`, id, today); err != nil {
 		return fmt.Errorf("void future occurrences: %w", err)
 	}
+	if _, err = s.cancelPendingReminderJobsQ(ctx, tx, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -455,7 +464,10 @@ func (s *Store) CancelSubscription(ctx context.Context, ledgerID, id, effectiveD
 		return domain.Subscription{}, fmt.Errorf("void occurrences after cancel: %w", err)
 	}
 	if err = s.recordChangeQ(ctx, tx, ledgerID, "subscription", id, "cancel",
-		effectiveDate, "{}", fmt.Sprintf(`{"reason":%q}`, reason)); err != nil {
+		effectiveDate, "{}", changeJSON("reason", reason)); err != nil {
+		return domain.Subscription{}, err
+	}
+	if _, err = s.cancelPendingReminderJobsQ(ctx, tx, id); err != nil {
 		return domain.Subscription{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -494,7 +506,10 @@ func (s *Store) PauseSubscription(ctx context.Context, ledgerID, id, from, to st
 		   AND due_date BETWEEN ? AND ?`, id, from, to); err != nil {
 		return domain.Subscription{}, fmt.Errorf("skip paused occurrences: %w", err)
 	}
-	if err = s.recordChangeQ(ctx, tx, ledgerID, "subscription", id, "pause", from, "{}", fmt.Sprintf(`{"pause_to":%q}`, to)); err != nil {
+	if err = s.recordChangeQ(ctx, tx, ledgerID, "subscription", id, "pause", from, "{}", changeJSON("pause_to", to)); err != nil {
+		return domain.Subscription{}, err
+	}
+	if _, err = s.cancelPendingReminderJobsQ(ctx, tx, id); err != nil {
 		return domain.Subscription{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -592,10 +607,14 @@ func (s *Store) AddPriceVersion(ctx context.Context, ledgerID, id string, pv dom
 		pv.EffectiveFrom, "{}", fmt.Sprintf(`{"amount_minor":%d}`, pv.AmountMinor)); err != nil {
 		return domain.PriceVersion{}, err
 	}
+	cutoff := today
+	if pv.EffectiveFrom > cutoff {
+		cutoff = pv.EffectiveFrom
+	}
 	if _, err = tx.ExecContext(ctx,
 		`DELETE FROM occurrences WHERE source_type = 'subscription' AND source_id = ?
-		   AND status = 'planned' AND due_date >= ? AND due_date >= ?`,
-		id, today, pv.EffectiveFrom); err != nil {
+		   AND status = 'planned' AND due_date >= ?`,
+		id, cutoff); err != nil {
 		return domain.PriceVersion{}, fmt.Errorf("clear priced occurrences: %w", err)
 	}
 	reloaded, err := scanSubscription(func(dest ...any) error {
@@ -605,6 +624,9 @@ func (s *Store) AddPriceVersion(ctx context.Context, ledgerID, id string, pv dom
 		return domain.PriceVersion{}, fmt.Errorf("reload subscription: %w", err)
 	}
 	if err = s.generateOccurrencesQ(ctx, tx, reloaded, today); err != nil {
+		return domain.PriceVersion{}, err
+	}
+	if _, err = s.cancelPendingReminderJobsQ(ctx, tx, id); err != nil {
 		return domain.PriceVersion{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -764,6 +786,10 @@ func (s *Store) generateOccurrencesQ(ctx context.Context, q querier, sub domain.
 		points = []pricePoint{{effectiveFrom: sub.AnchorDate, amountMinor: sub.AmountMinor, currencyCode: sub.CurrencyCode}}
 	}
 
+	fc, err := s.newFxCache(ctx, q, sub.LedgerID)
+	if err != nil {
+		return err
+	}
 	startIndex := cycle.EstimateIndex(anchor, sub.CycleUnit, sub.CycleInterval, start)
 	if startIndex > 0 {
 		startIndex--
@@ -786,7 +812,7 @@ func (s *Store) generateOccurrencesQ(ctx context.Context, q querier, sub domain.
 		if !ok {
 			continue
 		}
-		rate, fxDate, base, err := s.conversion(ctx, q, sub.LedgerID, p.currencyCode, due.String(), p.amountMinor, false)
+		rate, fxDate, base, err := fc.convert(ctx, q, p.currencyCode, due.String(), p.amountMinor, false)
 		if err != nil {
 			return err
 		}
@@ -826,6 +852,15 @@ func (s *Store) recordChangeQ(ctx context.Context, q querier, ledgerID, entityTy
 		return fmt.Errorf("record change: %w", err)
 	}
 	return nil
+}
+
+// changeJSON encodes a single-field JSON object for change_events payloads.
+func changeJSON(key, value string) string {
+	b, err := json.Marshal(map[string]string{key: value})
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
 }
 
 func boolInt(v bool) int {

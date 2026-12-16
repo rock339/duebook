@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"finance-suite/internal/domain"
-	"finance-suite/internal/fx"
-	"finance-suite/internal/mailer"
-	"finance-suite/internal/store"
+	"duebook/internal/domain"
+	"duebook/internal/fx"
+	"duebook/internal/mailer"
+	"duebook/internal/store"
 )
 
 // Result summarises one reminder pass.
@@ -92,9 +92,29 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
+// staleReminderWindow bounds how long a job may sit pending past its scheduled
+// delivery time before the TTL backstop retires it as skipped.
+const staleReminderWindow = 14 * 24 * time.Hour
+
+// maxReminderAttempts mirrors the store's retry cap for a single reminder job.
+const maxReminderAttempts = 3
+
 // RunOnce expands reminders and delivers everything that is due.
 func (s *Scheduler) RunOnce(ctx context.Context, now time.Time) (Result, error) {
 	var res Result
+	// TTL backstop: retire stuck pending jobs before expanding/delivering so the
+	// due-cursor cannot re-process the same overdue job forever.
+	stale, err := s.st.SkipStaleReminderJobs(ctx, now, staleReminderWindow, maxReminderAttempts)
+	if err != nil {
+		return res, err
+	}
+	res.Skipped += stale
+
+	// Opportunistically prune expired/used password-reset tokens.
+	if _, err := s.st.PurgeExpiredPasswordResets(ctx, now); err != nil {
+		s.logger.Printf("scheduler: purge password resets: %v", err)
+	}
+
 	extra := []string{}
 	if s.mailer != nil {
 		extra = append(extra, "email")

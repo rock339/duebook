@@ -9,10 +9,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"finance-suite/internal/cycle"
-	"finance-suite/internal/domain"
-	"finance-suite/internal/money"
+	"duebook/internal/cycle"
+	"duebook/internal/domain"
+	"duebook/internal/money"
 )
 
 // reminderWindow is how far ahead occurrences are expanded into jobs.
@@ -60,9 +61,15 @@ func (s *Store) ExpandReminders(ctx context.Context, now time.Time, extraChannel
 	if err != nil {
 		return 0, err
 	}
+	// Currency exponents are global, so load them once for all ledgers instead
+	// of querying the same rows again inside every ledger's expansion.
+	exponents, err := s.currencyExponents(ctx)
+	if err != nil {
+		return 0, err
+	}
 	total := 0
 	for _, ledger := range ledgers {
-		n, err := s.expandRemindersForLedger(ctx, now, extraChannels, ledger.ID)
+		n, err := s.expandRemindersForLedger(ctx, now, extraChannels, ledger.ID, exponents)
 		if err != nil {
 			return total, err
 		}
@@ -71,7 +78,7 @@ func (s *Store) ExpandReminders(ctx context.Context, now time.Time, extraChannel
 	return total, nil
 }
 
-func (s *Store) expandRemindersForLedger(ctx context.Context, now time.Time, extraChannels []string, ledgerID string) (int, error) {
+func (s *Store) expandRemindersForLedger(ctx context.Context, now time.Time, extraChannels []string, ledgerID string, exponents map[string]int) (int, error) {
 	ledger, err := s.GetLedgerByID(ctx, ledgerID)
 	if err != nil {
 		return 0, err
@@ -85,10 +92,6 @@ func (s *Store) expandRemindersForLedger(ctx context.Context, now time.Time, ext
 	windowEnd := localNow.AddDate(0, 0, reminderWindowDays).Format("2006-01-02")
 
 	rules, err := s.loadReminderRules(ctx, ledger.ID)
-	if err != nil {
-		return 0, err
-	}
-	exponents, err := s.currencyExponents(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -346,6 +349,48 @@ func (s *Store) MarkReminderSkipped(ctx context.Context, id, reason string) erro
 	return nil
 }
 
+// SkipStaleReminderJobs is a TTL backstop: it retires jobs that stayed pending
+// far past their scheduled delivery time or that exhausted their retries, so the
+// due-cursor stops re-attempting them. pending jobs whose scheduled_at is older
+// than maxAge (or whose attempt already reached maxAttempts) are moved to skipped.
+func (s *Store) SkipStaleReminderJobs(ctx context.Context, now time.Time, maxAge time.Duration, maxAttempts int) (int, error) {
+	if maxAttempts <= 0 {
+		maxAttempts = 3
+	}
+	cutoff := now.UTC().Add(-maxAge).Format(time.RFC3339)
+	return s.skipStaleReminderJobsQ(ctx, s.db, cutoff, maxAttempts)
+}
+
+func (s *Store) skipStaleReminderJobsQ(ctx context.Context, q querier, cutoff string, maxAttempts int) (int, error) {
+	res, err := q.ExecContext(ctx,
+		`UPDATE reminder_jobs SET status = 'skipped', last_error = 'past due (ttl)'
+		 WHERE status = 'pending' AND (scheduled_at < ? OR attempt >= ?)`, cutoff, maxAttempts)
+	if err != nil {
+		return 0, fmt.Errorf("skip stale reminders: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+// CancelPendingReminderJobs cancels every not-yet-delivered job tied to a
+// subscription's rules (renewal and trial_end), used after the rule or subscription
+// changes so stale reminders no longer fire. It is idempotent.
+func (s *Store) CancelPendingReminderJobs(ctx context.Context, sourceID string) (int, error) {
+	return s.cancelPendingReminderJobsQ(ctx, s.db, sourceID)
+}
+
+func (s *Store) cancelPendingReminderJobsQ(ctx context.Context, q querier, sourceID string) (int, error) {
+	res, err := q.ExecContext(ctx,
+		`UPDATE reminder_jobs SET status = 'skipped', last_error = 'rule changed'
+		 WHERE status = 'pending' AND rule_id IN (
+		   SELECT id FROM reminder_rules WHERE source_id = ?)`, sourceID)
+	if err != nil {
+		return 0, fmt.Errorf("cancel pending reminders: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 // ListNotifications returns delivered in-app reminders.
 func (s *Store) ListNotifications(ctx context.Context, ledgerID string, unreadOnly bool, limit int) ([]domain.ReminderJob, error) {
 	if limit <= 0 || limit > 200 {
@@ -548,8 +593,24 @@ func containsString(items []string, target string) bool {
 }
 
 func truncate(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
 	if len(s) <= max {
 		return s
 	}
-	return s[:max]
+	// Cut at the last full UTF-8 rune that still fits within max bytes, so a
+	// multi-byte character whose tail would exceed the limit is dropped whole.
+	cut := 0
+	for i := range s {
+		if i >= max {
+			break
+		}
+		_, size := utf8.DecodeRuneInString(s[i:])
+		if i+size > max {
+			break
+		}
+		cut = i + size
+	}
+	return s[:cut]
 }

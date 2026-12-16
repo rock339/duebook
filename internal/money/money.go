@@ -64,14 +64,18 @@ func FormatMinor(amount int64, exp int) string {
 		return fmt.Sprintf("%d", amount)
 	}
 	neg := amount < 0
+	// Magnitude as uint64 so math.MinInt64 does not overflow on negation.
+	var mag uint64
 	if neg {
-		amount = -amount
+		mag = uint64(-(amount + 1)) + 1
+	} else {
+		mag = uint64(amount)
 	}
-	div := int64(1)
+	div := uint64(1)
 	for i := 0; i < exp; i++ {
 		div *= 10
 	}
-	s := fmt.Sprintf("%d.%0*d", amount/div, exp, amount%div)
+	s := fmt.Sprintf("%d.%0*d", mag/div, exp, mag%div)
 	if neg {
 		return "-" + s
 	}

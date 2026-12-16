@@ -3,12 +3,16 @@ package mailer
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
 	"mime"
+	"net"
 	"net/smtp"
 	"strings"
+	"time"
 )
 
 // Sender delivers one plain-text message.
@@ -48,12 +52,15 @@ type SMTPConfig struct {
 	From string
 }
 
+const defaultSMTPTimeout = 15 * time.Second
+
 // SMTPSender is a minimal SMTP implementation using net/smtp.
 type SMTPSender struct {
-	cfg SMTPConfig
+	cfg     SMTPConfig
+	timeout time.Duration
 }
 
-// NewSMTP creates a sender.
+// NewSMTP creates a sender with a 15-second network timeout for each send.
 func NewSMTP(cfg SMTPConfig) *SMTPSender {
 	if cfg.Port == "" {
 		cfg.Port = "587"
@@ -61,7 +68,7 @@ func NewSMTP(cfg SMTPConfig) *SMTPSender {
 	if cfg.From == "" {
 		cfg.From = cfg.User
 	}
-	return &SMTPSender{cfg: cfg}
+	return &SMTPSender{cfg: cfg, timeout: defaultSMTPTimeout}
 }
 
 // Send delivers a UTF-8 plain-text email.
@@ -69,14 +76,76 @@ func (m *SMTPSender) Send(ctx context.Context, to, subject, body string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	addr := m.cfg.Host + ":" + m.cfg.Port
-	var auth smtp.Auth
-	if m.cfg.User != "" {
-		auth = smtp.PlainAuth("", m.cfg.User, m.cfg.Pass, m.cfg.Host)
+	if m.cfg.Host == "" {
+		return errors.New("smtp send: host is required")
 	}
-	msg := BuildMessage(m.cfg.From, to, subject, body)
-	if err := smtp.SendMail(addr, auth, m.cfg.From, []string{to}, msg); err != nil {
-		return fmt.Errorf("smtp send: %w", err)
+	addr := net.JoinHostPort(m.cfg.Host, m.cfg.Port)
+	timeout := m.timeout
+	if timeout <= 0 {
+		timeout = defaultSMTPTimeout
+	}
+
+	dialer := &net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return fmt.Errorf("smtp connect: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	// Bound every server response even when the caller's context has no
+	// deadline. The deadline covers the complete session, including DATA.
+	deadline := time.Now().Add(timeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		return fmt.Errorf("smtp set deadline: %w", err)
+	}
+	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopCancel()
+
+	client, err := smtp.NewClient(conn, m.cfg.Host)
+	if err != nil {
+		return fmt.Errorf("smtp client: %w", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	if err := client.Hello("localhost"); err != nil {
+		return fmt.Errorf("smtp hello: %w", err)
+	}
+	if ok, _ := client.Extension("STARTTLS"); ok {
+		if err := client.StartTLS(&tls.Config{ServerName: m.cfg.Host}); err != nil {
+			return fmt.Errorf("smtp starttls: %w", err)
+		}
+	}
+	if m.cfg.User != "" {
+		auth := smtp.PlainAuth("", m.cfg.User, m.cfg.Pass, m.cfg.Host)
+		if ok, _ := client.Extension("AUTH"); !ok {
+			return errors.New("smtp: server doesn't support AUTH")
+		}
+		if err := client.Auth(auth); err != nil {
+			return fmt.Errorf("smtp auth: %w", err)
+		}
+	}
+	if err := client.Mail(m.cfg.From); err != nil {
+		return fmt.Errorf("smtp mail from: %w", err)
+	}
+	if err := client.Rcpt(to); err != nil {
+		return fmt.Errorf("smtp rcpt to: %w", err)
+	}
+	writer, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("smtp data: %w", err)
+	}
+	if _, err := writer.Write(BuildMessage(m.cfg.From, to, subject, body)); err != nil {
+		_ = writer.Close()
+		return fmt.Errorf("smtp write body: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return fmt.Errorf("smtp finish body: %w", err)
+	}
+	if err := client.Quit(); err != nil {
+		return fmt.Errorf("smtp quit: %w", err)
 	}
 	return nil
 }

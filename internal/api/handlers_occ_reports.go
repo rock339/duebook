@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	"finance-suite/internal/cycle"
-	"finance-suite/internal/domain"
-	"finance-suite/internal/store"
+	"duebook/internal/cycle"
+	"duebook/internal/domain"
+	"duebook/internal/store"
 )
 
 func (s *Server) listOccurrences(w http.ResponseWriter, r *http.Request) {
@@ -271,15 +271,26 @@ func (s *Server) rangeParams(r *http.Request) (string, string) {
 		today, err := s.store.TodayFor(r.Context(), s.ledgerID(r))
 		if err == nil {
 			month := today[:7]
+			first, last := monthRange(month)
 			if from == "" {
-				from = month + "-01"
+				from = first
 			}
 			if to == "" {
-				to = month + "-31"
+				to = last
 			}
 		}
 	}
 	return from, to
+}
+
+// monthRange returns the first and last calendar day of a YYYY-MM month.
+func monthRange(month string) (string, string) {
+	t, err := time.Parse("2006-01", month)
+	if err != nil {
+		return month + "-01", month + "-31"
+	}
+	last := time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, time.UTC)
+	return t.Format("2006-01-02"), last.Format("2006-01-02")
 }
 
 func (s *Server) reportTrend(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily Finance Suite backup
+Description=Daily Duebook backup
 
 [Timer]
 OnCalendar=*-*-* 03:30:00

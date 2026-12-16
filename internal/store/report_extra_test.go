@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"finance-suite/internal/cycle"
+	"duebook/internal/cycle"
 )
 
 func addIncome(t *testing.T, st *Store, amount int64, date string) {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"finance-suite/internal/store"
+	"duebook/internal/store"
 )
 
 func newTestStore(t *testing.T) *store.Store {

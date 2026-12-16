@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"time"
 
-	"finance-suite/internal/store"
+	"duebook/internal/store"
 )
 
 // Format identifies a ledger backup envelope.

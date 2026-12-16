@@ -17,6 +17,15 @@ type Account struct {
 	Version             int64   `json:"version"`
 }
 
+// Currency describes a supported money unit: code, display name, symbol and
+// the number of minor-unit digits (e.g. 2 for most currencies, 0 for JPY).
+type Currency struct {
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	Symbol   string `json:"symbol"`
+	Exponent int    `json:"exponent"`
+}
+
 // Category is a two-level income or expense category.
 type Category struct {
 	ID        string  `json:"id"`
